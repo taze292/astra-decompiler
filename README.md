@@ -1,4 +1,4 @@
-![Astra star logo](site/assets/astra.svg)
+<img src="site/assets/astra.svg" width="96" height="96" alt="Astra logo">
 
 # Astra
 

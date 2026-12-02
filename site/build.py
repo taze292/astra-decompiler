@@ -449,7 +449,7 @@ def build(output: Path, repository: str, ref: str) -> None:
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Astra documentation: install, configure, and integrate the Luau decompiler.">
     <title>{html.escape(titles[source])} · Astra</title>
-    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="assets/astra.svg" type="image/svg+xml">
     <link rel="preload" href="assets/fonts/Satoshi.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="styles.css">
     <script src="app.js" defer></script>
