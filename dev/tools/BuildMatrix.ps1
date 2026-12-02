@@ -10,7 +10,7 @@ param(
     [int]$Jobs = 6,
     [string]$LuauDirectory = "$PSScriptRoot/../../luau",
     [string]$OutDir = "$PSScriptRoot/../../artifacts/matrix",
-    [string]$Compiler = 'clang-cl',
+    [string]$Compiler = '',                # default: newest Visual Studio's bundled clang-cl
     [switch]$Force,
     [switch]$KeepSources
 )
@@ -27,6 +27,17 @@ $Selected = switch ($Tags) {
     default { $Names = $Tags -split ','; $Rows | Where-Object { $Names -contains $_.tag } }
 }
 $Driver = (Resolve-Path "$Root/dev/tools/LuauCompile.cpp").Path
+if (-not $Compiler) {
+    # Each Visual Studio STL accepts only recent Clang releases, so use the clang-cl
+    # bundled with the same Visual Studio rather than whichever LLVM is on PATH.
+    $Compiler = 'clang-cl'
+    $VsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path -LiteralPath $VsWhere) {
+        $Vs = & $VsWhere -latest -prerelease -products * -property installationPath | Select-Object -First 1
+        $Bundled = if ($Vs) { Join-Path $Vs 'VC\Tools\Llvm\x64\bin\clang-cl.exe' }
+        if ($Bundled -and (Test-Path -LiteralPath $Bundled)) { $Compiler = $Bundled }
+    }
+}
 $ClangCl = (Get-Command $Compiler).Source
 
 function Get-FailureClass([string]$Log) {

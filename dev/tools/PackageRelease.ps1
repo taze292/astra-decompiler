@@ -9,7 +9,7 @@ if ($Version -ne $Declared) { throw "CMakeLists.txt declares $Declared, not $Ver
 # A static C++ runtime lets astra.exe run without the Visual C++ redistributable.
 # The decompiler needs no Luau checkout, so the release build never links one.
 $Build = Join-Path $Project 'artifacts/release-build'
-cmake -S $Project -B $Build -G 'Visual Studio 17 2022' -T ClangCL -A x64 `
+cmake -S $Project -B $Build -T ClangCL -A x64 `
     -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DASTRA_LUAU_DIR=$Build/no-luau" | Out-Null
 if ($LASTEXITCODE) { throw 'CMake configuration failed.' }
 cmake --build $Build --config Release --target astra --parallel 8 | Out-Null

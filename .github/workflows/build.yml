@@ -36,9 +36,9 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            configure: -G "Visual Studio 17 2022" -T ClangCL -A x64
+            configure: -T ClangCL -A x64
           - os: windows-latest
-            configure: -G "Visual Studio 17 2022" -A x64
+            configure: -A x64
           - os: ubuntu-latest
             configure: -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release
     runs-on: ${{ matrix.os }}

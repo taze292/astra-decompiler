@@ -16,7 +16,7 @@ The Luau checkout supplies bytecode headers. Tests also use its compiler and VM.
 
 ## Windows
 
-Install CMake and Visual Studio 2022 with the C++ tools, Windows SDK, and ClangCL. From the repository folder:
+Install CMake 4.2 or newer and Visual Studio 2022 or 2026 with the C++ tools, Windows SDK, and ClangCL. The newest Visual Studio is used. From the repository folder:
 
 ```powershell
 ./build.ps1 -Test

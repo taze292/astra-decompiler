@@ -20,7 +20,8 @@ $CMakePath = if ($CMakeCommand) { $CMakeCommand.Source } else {
     $Candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 }
 if (-not $CMakePath) { throw 'CMake was not found. Install CMake or use a Visual Studio developer shell.' }
-$ConfigureArguments = @('-S', $ProjectRoot, '-B', $BuildDirectory, '-G', 'Visual Studio 17 2022', '-T', 'ClangCL', '-A', 'x64')
+# No -G: CMake picks the newest Visual Studio, and an existing build directory keeps its own.
+$ConfigureArguments = @('-S', $ProjectRoot, '-B', $BuildDirectory, '-T', 'ClangCL', '-A', 'x64')
 if ($LuauDirectory) { $ConfigureArguments += "-DASTRA_LUAU_DIR=$LuauDirectory" }
 & $CMakePath @ConfigureArguments
 if ($LASTEXITCODE) { throw 'CMake configuration failed.' }
