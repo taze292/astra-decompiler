@@ -1,6 +1,6 @@
 # Customization
 
-Set defaults in `getgenv().AstraOptions`, then override individual settings per call. The `DefaultOptions` table in [Decompile.luau](../tools/Decompile.luau) lists every setting.
+Set defaults in `getgenv().AstraOptions`, then override individual settings per call. The `DefaultOptions` table in the [readable bridge source](../tools/Decompile.luau) lists every setting; the released copy is minified.
 
 ## Defaults and overrides
 

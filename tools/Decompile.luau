@@ -70,6 +70,13 @@ local DefaultOptions = {
 -- AstraConfig.Options and per-call overrides take precedence in that order.
 Environment.AstraOptions = Environment.AstraOptions or table.clone(DefaultOptions)
 
+-- Requests encode options in this fixed order, so no call has to sort them.
+local OptionKeys = {}
+for Key in DefaultOptions do
+    table.insert(OptionKeys, Key)
+end
+table.sort(OptionKeys)
+
 local Config = Environment.AstraConfig
 if type(Config) ~= "table" or type(Environment.AstraOptions) ~= "table" then
     return nil
@@ -114,7 +121,7 @@ local IsPreviousBridge = type(Previous) == "table" and Previous.Marker == "Astra
 local Original = if IsPreviousBridge then Previous.Original else PreviousDecompile
 local Bridge = {
     Marker = "AstraBridge1",
-    Version = 9,
+    Version = 10,
     Original = Original,
     Url = Url,
     Connected = false,
@@ -174,10 +181,12 @@ local SlotWaiters = {}
 local FirstSlot = 1
 local LastSlot = 0
 local QueuedRequests = 0
+-- Successful sources, kept in least-recently-used order (CacheHead is oldest).
 local Cache = {}
 local CacheSize = 0
 local CacheEntries = 0
-local CacheClock = 0
+local CacheHead
+local CacheTail
 
 local function NativeOptions(Value)
     -- Volt passes DecompilerOptions userdata to its cached decompile function.
@@ -248,19 +257,47 @@ local function SameInstance(Left, Right)
     return false
 end
 
+local function EscapeCharacter(Character)
+    if Character == '"' or Character == "\\" then
+        return "\\" .. Character
+    end
+    return string.format("\\%03d", string.byte(Character))
+end
+
 local function QuoteName(Name)
-    return '"' .. Name:gsub(".", function(Character)
-        local Byte = string.byte(Character)
-        if Character == '"' or Character == "\\" then
-            return "\\" .. Character
-        end
+    -- Only quotes, backslashes, controls, and non-ASCII bytes need escaping.
+    return '"' .. Name:gsub('[%c"\\\128-\255]', EscapeCharacter) .. '"'
+end
 
-        if Byte < 32 or Byte >= 127 then
-            return string.format("\\%03d", Byte)
+local function CountPlain(Text, Needle)
+    local Count, From = 0, 1
+    while true do
+        local At = string.find(Text, Needle, From, true)
+        if not At then
+            return Count
         end
+        Count += 1
+        From = At + #Needle
+    end
+end
 
-        return Character
-    end) .. '"'
+local function CacheUnlink(Entry)
+    if Entry.Prev then Entry.Prev.Next = Entry.Next else CacheHead = Entry.Next end
+    if Entry.Next then Entry.Next.Prev = Entry.Prev else CacheTail = Entry.Prev end
+    Entry.Prev, Entry.Next = nil, nil
+end
+
+local function CacheAppend(Entry)
+    Entry.Prev = CacheTail
+    if CacheTail then CacheTail.Next = Entry else CacheHead = Entry end
+    CacheTail = Entry
+end
+
+local function CacheRemove(Entry)
+    CacheUnlink(Entry)
+    Cache[Entry.Key] = nil
+    CacheSize -= Entry.Size
+    CacheEntries -= 1
 end
 
 local function RequestOptions(Overrides)
@@ -292,17 +329,17 @@ local function RequestOptions(Overrides)
     local Options = table.clone(DefaultOptions)
     for _, Layer in { GlobalOptions, CurrentConfig.Options or {}, Overrides or {} } do
         for Key, Value in Layer do
+            if type(Key) ~= "string" or DefaultOptions[Key] == nil then
+                error("Invalid or reserved option key: " .. tostring(Key))
+            end
             Options[Key] = Value
         end
     end
 
-    local Keys = {}
-    for Key, Value in Options do
+    local Entries = table.create(#OptionKeys)
+    for Index, Key in OptionKeys do
+        local Value = Options[Key]
         local Expected = DefaultOptions[Key]
-        if type(Key) ~= "string" or Expected == nil then
-            error("Invalid or reserved option key: " .. tostring(Key))
-        end
-
         if type(Value) ~= type(Expected) then
             error("Invalid option value for " .. Key .. ": expected " .. type(Expected))
         end
@@ -315,15 +352,7 @@ local function RequestOptions(Overrides)
             error("Invalid option value for " .. Key)
         end
 
-        table.insert(Keys, Key)
-    end
-
-    table.sort(Keys)
-    local Entries = {}
-    for _, Key in Keys do
-        local Value = Options[Key]
-        local Text = if type(Value) == "string" then '"' .. Value .. '"' else tostring(Value)
-        table.insert(Entries, '"' .. Key .. '":' .. Text)
+        Entries[Index] = '"' .. Key .. '":' .. (if type(Value) == "string" then '"' .. Value .. '"' else tostring(Value))
     end
 
     -- ASTRA4 carries a flat JSON object with the same names as Astra's Options.
@@ -723,10 +752,6 @@ local function Decompile(Target, Timeout, Overrides, Deadline)
 
     Deadline = Deadline or os.clock() + Timeout
     if os.clock() >= Deadline then return nil, "Astra pending request queue timed out" end
-    local Current = EnsureConnected(Deadline)
-    if not Current then
-        return nil, if Stopped then "Astra bridge stopped" else "Astra connection failed or timed out"
-    end
 
     local Ok, Bytecode = true, Target
     if not RawBytecode then
@@ -754,11 +779,12 @@ local function Decompile(Target, Timeout, Overrides, Deadline)
         return nil, "Timed out while preparing bytecode"
     end
 
+    -- Cache hits need no connection, so they also work while the server is down.
     local Cached = Cache[Target]
     if Cached and Cached.Bytecode == Bytecode and Cached.EncodedOptions == EncodedOptions
         and Cached.ModulePath == Expression and Cached.FilterLineField == Bridge.FilterLineField then
-        CacheClock += 1
-        Cached.Access = CacheClock
+        CacheUnlink(Cached)
+        CacheAppend(Cached)
         Bridge.Stats.CacheHits += 1
         Bridge.LastRequest = table.clone(Cached.Details)
         Bridge.LastRequest.Options = table.clone(Cached.Details.Options)
@@ -770,6 +796,11 @@ local function Decompile(Target, Timeout, Overrides, Deadline)
 
     if os.clock() >= Deadline then
         return nil, "Timed out while preparing bytecode"
+    end
+
+    local Current = EnsureConnected(Deadline)
+    if not Current then
+        return nil, if Stopped then "Astra bridge stopped" else "Astra connection failed or timed out"
     end
 
     if Socket ~= Current or IsClosed(Current) then
@@ -829,13 +860,11 @@ local function Decompile(Target, Timeout, Overrides, Deadline)
         return nil, Request.Error or "Astra request timed out"
     end
 
-    local _, ExportCount = Request.Source:gsub(" | require%(", "")
-    local _, GcCount = Request.Source:gsub(" | filtergc%(", "")
     Bridge.LastRequest = {
         ModulePath = Expression,
         PathStatus = PathStatus,
-        ExportLookups = ExportCount,
-        GcLookups = GcCount,
+        ExportLookups = CountPlain(Request.Source, " | require("),
+        GcLookups = CountPlain(Request.Source, " | filtergc("),
         FilterLineField = Bridge.FilterLineField,
         Options = Options,
         InputBytes = #Bytecode,
@@ -851,27 +880,18 @@ local function Decompile(Target, Timeout, Overrides, Deadline)
         -- Other calls may have filled this slot while this request yielded.
         local Replaced = Cache[Target]
         if Replaced then
-            CacheSize -= Replaced.Size
-            CacheEntries -= 1
-            Cache[Target] = nil
+            CacheRemove(Replaced)
         end
-        while CacheSize + Size > CacheLimit or CacheEntries >= 8192 do
-            local OldestKey, Oldest
-            for Key, Entry in Cache do
-                if not Oldest or Entry.Access < Oldest.Access then
-                    OldestKey, Oldest = Key, Entry
-                end
-            end
-            Cache[OldestKey] = nil
-            CacheSize -= Oldest.Size
-            CacheEntries -= 1
+        while CacheHead and (CacheSize + Size > CacheLimit or CacheEntries >= 8192) do
+            CacheRemove(CacheHead)
         end
-        CacheClock += 1
-        Cache[Target] = {
-            Bytecode = Bytecode, Source = Request.Source, EncodedOptions = EncodedOptions,
+        local Entry = {
+            Key = Target, Bytecode = Bytecode, Source = Request.Source, EncodedOptions = EncodedOptions,
             ModulePath = Expression, FilterLineField = Bridge.FilterLineField,
-            Details = table.clone(Bridge.LastRequest), Size = Size, Access = CacheClock,
+            Details = table.clone(Bridge.LastRequest), Size = Size,
         }
+        Cache[Target] = Entry
+        CacheAppend(Entry)
         CacheSize += Size
         CacheEntries += 1
     end
@@ -918,6 +938,7 @@ end
 
 function Bridge.ClearCache()
     table.clear(Cache)
+    CacheHead, CacheTail = nil, nil
     CacheSize = 0
     CacheEntries = 0
 end

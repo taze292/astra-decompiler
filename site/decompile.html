@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Decompile Luau bytecode in your browser with Astra. Files never leave your device.">
+    <title>Decompile bytecode · Astra</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="assets/fonts/Satoshi.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="modulepreload" href="astra.js?v=@@VERSION@@">
+    <script src="app.js" defer></script>
+    <script type="module" src="decompile.js?v=@@VERSION@@"></script>
+</head>
+<body class="tool-page">
+    <a class="skip-link" href="#content">Skip to content</a>
+    @@TOPBAR@@
+    <main id="content" class="tool" tabindex="-1">
+        <header class="tool-head">
+            <h1 class="rise" style="--i:0">Decompile bytecode</h1>
+            <p class="rise" style="--i:1">Drop a compiled Luau file to read it as source.</p>
+        </header>
+
+        <div class="rise" style="--i:2">
+            <label class="dropzone" id="drop">
+                <input type="file" id="file" class="visually-hidden">
+                <span class="drop-icon">@@ICON_UPLOAD@@</span>
+                <strong>Drop a bytecode file here</strong>
+                <span>or click to choose · .luac, .bin, or any Luau bytecode</span>
+                <span class="file-chip" id="file-chip"></span>
+            </label>
+
+            <div class="controls">
+                <label>Encoding
+                    <select id="encoding"><option value="auto">Auto</option><option value="plain">Plain</option><option value="roblox">Roblox</option></select>
+                </label>
+                <label>Names
+                    <select id="naming"><option value="inferred">Inferred</option><option value="debug">Debug</option><option value="generic">Generic</option></select>
+                </label>
+                <label>Casing
+                    <select id="casing"><option value="pascal">PascalCase</option><option value="camel">camelCase</option><option value="snake">snake_case</option><option value="preserve">Preserve</option></select>
+                </label>
+                <label><span class="switch"><input type="checkbox" id="metadata" checked><span></span></span>Comments</label>
+                <div class="run">
+                    <button class="button small" id="disassemble" type="button" disabled>Disassemble</button>
+                    <button class="button small primary" id="decompile" type="button" disabled>Decompile</button>
+                </div>
+            </div>
+        </div>
+
+        <section class="result" id="result" aria-live="polite">
+            <div>
+                <div class="result-bar">
+                    <span class="stats" id="stats"></span>
+                    <button class="button small" id="copy" type="button">Copy</button>
+                    <button class="button small" id="save" type="button">Download</button>
+                </div>
+                <pre><code id="output" class="language-luau"></code></pre>
+            </div>
+        </section>
+
+        <p class="privacy rise" style="--i:3" id="status">Loading the decompiler…</p>
+    </main>
+</body>
+</html>

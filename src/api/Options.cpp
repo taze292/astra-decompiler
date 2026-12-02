@@ -182,12 +182,13 @@ void ApplyOption(Options &S, std::string_view Key, std::string_view Value)
     {
         // Output meant to recompile to the original bytes: no metadata, debug names
         // as written, table constructors as compiled, and every compiler-kept local.
-        bool Enabled = Boolean(Value);
-        ApplyOption(S, "metadata", Enabled ? "false" : "true");
-        S.PreserveRegisters = Enabled;
-        S.CompactArrays = !Enabled;
-        if (Enabled)
+        // A preset, not a mode: false only clears PreserveRegisters, so it never
+        // overrides layout or comment settings applied before or after it.
+        S.PreserveRegisters = Boolean(Value);
+        if (S.PreserveRegisters)
         {
+            ApplyOption(S, "metadata", "false");
+            S.CompactArrays = false;
             S.Naming = VariableNaming::Debug;
             S.Casing = VariableCase::Preserve;
             S.AllowFallback = false;

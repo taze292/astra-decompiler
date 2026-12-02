@@ -32,4 +32,4 @@ Astra reads bytecode; it does not execute the recovered source. Original comment
 
 ## Need a hand?
 
-Read the [troubleshooting guide](GETTING_STARTED.md#troubleshooting), or [join Discord](https://discord.gg/cyjC3QejpG).
+Read the [troubleshooting guide](GETTING_STARTED.md#troubleshooting), or [join Discord](https://discord.gg/taze).

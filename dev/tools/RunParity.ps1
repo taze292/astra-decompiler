@@ -13,7 +13,8 @@ param(
     [string]$Parity = "$PSScriptRoot/../../build-main/Release/astra-parity.exe",
     [string]$LuauDirectory = "$PSScriptRoot/../../luau",
     [string]$MatrixDir = "$PSScriptRoot/../../artifacts/matrix",
-    [string]$OutDir = "$PSScriptRoot/../../artifacts/parity/$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+    [string]$OutDir = "$PSScriptRoot/../../artifacts/parity/$(Get-Date -Format 'yyyyMMdd-HHmmss')",
+    [switch]$RequirePass                      # also fail when any gated file mismatches (M5 exit criterion)
 )
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path "$PSScriptRoot/../..").Path
@@ -37,6 +38,7 @@ foreach ($Row in $Selected) {
         if (-not (Test-Path -LiteralPath "$Suite/tests/conformance")) {
             New-Item -ItemType Directory -Force -Path $Suite | Out-Null
             & git -C $LuauDirectory archive --format=tar -o "$Suite.tar" $Row.commit tests/conformance
+            if ($LASTEXITCODE) { throw "git archive of tests/conformance failed for $($Row.tag)" }
             & tar -x -f "$Suite.tar" -C $Suite
             Remove-Item -LiteralPath "$Suite.tar"
         }
@@ -92,4 +94,8 @@ $Rows | Export-Csv -NoTypeInformation -LiteralPath "$OutDir/results.csv"
 $Pass = ($Rows | Measure-Object pass -Sum).Sum
 $Gated = ($Rows | ForEach-Object { $_.pass + $_.mismatch + $_.decompile_error + $_.recompile_error + $_.canon_error } | Measure-Object -Sum).Sum
 $Meta = ($Rows | Measure-Object metadata -Sum).Sum
-"runs=$($Done.Count) gate_pass=$Pass/$Gated metadata_violations=$Meta csv=$OutDir/results.csv"
+$Broken = @($Rows | Where-Object note).Count
+"runs=$($Done.Count) gate_pass=$Pass/$Gated metadata_violations=$Meta driver_failures=$Broken csv=$OutDir/results.csv"
+# Metadata in parity output and a crashed driver are always failures; byte
+# mismatches fail the run only with -RequirePass while M5 is in progress.
+if ($Meta -or $Broken -or ($RequirePass -and $Pass -ne $Gated)) { exit 1 }

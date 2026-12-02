@@ -2,14 +2,14 @@
 
 # Astra
 
-**[Download](https://github.com/taze292/astra-decompiler/releases/latest)** · [Documentation](https://taze292.github.io/astra-decompiler/docs.html) · [Join Discord](https://discord.gg/cyjC3QejpG)
+**[Download](https://github.com/taze292/astra-decompiler/releases/latest)** · [Documentation](https://taze292.github.io/astra-decompiler/docs.html) · [Join Discord](https://discord.gg/taze)
 
 A fast C++20 decompiler for Luau bytecode. Use Astra through a local Roblox bridge, the command line, or a C++ library. Output supports inferred names, native captures, method syntax, compact arrays, and configurable comments and spacing.
 
 ## Set up
 
 1. Download the **Windows x64 ZIP** from the [latest release](https://github.com/taze292/astra-decompiler/releases/latest) and extract it.
-2. Run `Start-Decompiler.cmd` and leave the server open.
+2. Run `Start.bat` and leave the server open.
 3. Execute the included `Decompile.luau` in your Roblox executor.
 4. Call `decompile`:
 
@@ -21,7 +21,7 @@ No build tools are needed. Your executor needs `getscriptbytecode` and `WebSocke
 
 ## Customize
 
-Edit the vertical options table in `Decompile.luau`, or change settings at any time:
+Change settings at any time:
 
 ```luau
 getgenv().AstraOptions = {

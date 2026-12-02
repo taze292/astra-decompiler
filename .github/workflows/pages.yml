@@ -5,6 +5,8 @@ on:
     paths:
       - CMakeLists.txt
       - README.md
+      - include/**
+      - src/**
       - THIRD_PARTY_NOTICES.md
       - docs/**
       - site/**
@@ -13,6 +15,8 @@ on:
     paths:
       - CMakeLists.txt
       - README.md
+      - include/**
+      - src/**
       - THIRD_PARTY_NOTICES.md
       - docs/**
       - site/**
@@ -30,12 +34,19 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out documentation
+      - name: Check out the repository
         uses: actions/checkout@v6
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
           python-version: '3.13'
+      - name: Set up Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 7.0.1
+          actions-cache-folder: emsdk-cache
+      - name: Build the in-browser decompiler
+        run: python site/build_wasm.py
       - name: Build and check the static site
         run: python site/build.py --output artifacts/pages
       - name: Upload Pages artifact

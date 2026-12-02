@@ -8,11 +8,11 @@ Use the prebuilt Windows x64 release. No compiler or build tools are needed.
 2. Under **Assets**, download the **Windows x64 ZIP**.
 3. Extract the whole ZIP into a folder.
 
-The ZIP contains `astra.exe`, `Start-Decompiler.cmd`, and the matching `Decompile.luau`. GitHub's source-code ZIP does not contain the built executable.
+The ZIP contains `astra.exe`, `Start.bat`, and the matching `Decompile.luau`. GitHub's source-code ZIP does not contain the built executable.
 
 ## Start the local server
 
-Run `Start-Decompiler.cmd` and leave its window open. To start it manually from the extracted folder:
+Run `Start.bat` and leave its window open. To start it manually from the extracted folder:
 
 ```powershell
 .\astra.exe --serve
@@ -88,4 +88,4 @@ Astra reports an error when it cannot reconstruct a function. State-machine fall
 
 Call `getgenv().AstraBridge.Stop()`.
 
-For more help, [join Discord](https://discord.gg/cyjC3QejpG).
+For more help, [join Discord](https://discord.gg/taze).

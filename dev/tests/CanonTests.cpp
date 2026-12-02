@@ -81,6 +81,9 @@ int main()
     const Fixture Fixtures[] = {
         // Debug locals with one start pc form one declaration; the conflict temporary is a multiple assignment.
         {"swap", "local x, y = 1, 2\nx, y = y, x\nprint(x, y)", {{0, 2}, {1, 2}, {2, 2}}},
+        // Reassignments in a nested block are not declarations: merging them into
+        // `x, y = y + 1, x` would read the old x and change behavior.
+        {"dependent writes", "local x, y = ...\nif x then\n    x = y + 1\n    y = x\nend\nprint(x, y)", {{0, 2}, {1, 2}, {2, 2}}},
         // Integer keys stored with SETTABLEN stay explicit instead of becoming a SETLIST array.
         {"explicit keys", "local u = {[1] = \"x\", [2] = \"y\"}\nprint(u)", {{0, 0}, {1, 0}, {1, 2}, {2, 2}}},
         // A closure installed in a global keeps its temporary register.

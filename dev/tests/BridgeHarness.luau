@@ -134,7 +134,7 @@ for _, Mode in { "Line", "StartLine", "Both", "Ignored", "Missing", "Hidden" } d
     assert(Bridge.FilterLineField == Expected, "Wrong detected line field for " .. Mode)
     assert(Bridge.LineProbe == (if Mode == "Ignored" or Mode == "Missing" or Mode == "Hidden" then "fallback" else "verified"))
     assert(Environment.decompile(Target) == "return 1")
-    assert(Bridge.Version == 9 and Bridge.Decompile == Environment.decompile)
+    assert(Bridge.Version == 10 and Bridge.Decompile == Environment.decompile)
     assert(Environment.AstraOptions.CompactArrays == true)
     assert(Environment.AstraOptions.IncludeUpvalueIndexes == true)
     assert(Environment.AstraOptions.CompactUpvalues == false)
@@ -405,6 +405,21 @@ for _, Mode in { "Line", "StartLine", "Both", "Ignored", "Missing", "Hidden" } d
         "Save preparation missed a script or duplicated overlapping roots")
     assert(Cached.Stats.Failed == 2 and Cached.LastError == nil)
     Cached.Stop()
+    -- Two 12-byte entries fit in 24 bytes; a third evicts the least recently used.
+    Environment.AstraConfig = { CacheBytes = 24 }
+    local Lru = Install(Environment)
+    local LruSends = 0
+    local LruSend = Environment.Socket.Send
+    Environment.Socket.Send = function(self, ...) LruSends += 1 return LruSend(self, ...) end
+    local A, B, C = "\009\003\000\001", "\009\003\000\002", "\009\003\000\003"
+    for _, Step in { { A, 1 }, { B, 2 }, { A, 2 }, { C, 3 }, { A, 3 }, { B, 4 }, { C, 5 } } do
+        assert(Lru.Decompile(Step[1]) == "return 1" and LruSends == Step[2], "The cache evicted the wrong entry")
+    end
+    Environment.Socket.Close(Environment.Socket)
+    Environment.ConnectFailure = true
+    assert(Lru.Decompile(B) == "return 1" and Lru.LastRequest.CacheHit, "A cache hit required a live connection")
+    Environment.ConnectFailure = nil
+    Lru.Stop()
     Environment.EventMode = true
     Environment.Timers, Environment.Deferred = {}, {}
     Environment.Schedule = function(Delay, Callback)
