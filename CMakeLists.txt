@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(AstraDecompiler VERSION 0.5.1 LANGUAGES CXX)
+project(AstraDecompiler VERSION 0.6.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,9 +9,13 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/luau/Common/include/Luau/Bytecode.h")
 else()
     set(ASTRA_DEFAULT_LUAU "${CMAKE_CURRENT_SOURCE_DIR}/luau-master/luau-master")
 endif()
-set(ASTRA_LUAU_DIR "${ASTRA_DEFAULT_LUAU}" CACHE PATH "Local, untracked Luau source checkout")
-if(NOT EXISTS "${ASTRA_LUAU_DIR}/Common/include/Luau/Bytecode.h")
-    message(FATAL_ERROR "Set ASTRA_LUAU_DIR to a Luau checkout. See README.md.")
+# The decompiler itself does not use Luau sources (see src/bytecode/Spec.hpp).
+# Only the compiler/VM tests and corpus tools need a checkout, of any release.
+set(ASTRA_LUAU_DIR "${ASTRA_DEFAULT_LUAU}" CACHE PATH "Local, untracked Luau source checkout (tests and tools only)")
+if(EXISTS "${ASTRA_LUAU_DIR}/Common/include/Luau/Bytecode.h")
+    set(ASTRA_HAVE_LUAU ON)
+else()
+    set(ASTRA_HAVE_LUAU OFF)
 endif()
 
 set(ASTRA_INTERNAL_INCLUDE_DIRS
@@ -37,7 +41,7 @@ add_library(AstraDecompiler
     src/reconstruction/Symbols.cpp)
 target_include_directories(AstraDecompiler
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    PRIVATE ${ASTRA_INTERNAL_INCLUDE_DIRS} "${ASTRA_LUAU_DIR}/Common/include")
+    PRIVATE ${ASTRA_INTERNAL_INCLUDE_DIRS})
 if(MSVC)
     target_compile_options(AstraDecompiler PRIVATE /W4 /EHsc)
 else()

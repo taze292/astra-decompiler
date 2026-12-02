@@ -55,6 +55,10 @@ std::string_view CanonicalOptionKey(std::string_view Key)
         {"ArgumentPrefix", "argument-prefix"},
         {"ForceStateMachine", "state-machine"},
         {"AllowFallback", "fallback"},
+        {"LegacyClassOpcodes", "legacy-class-opcodes"},
+        {"Metadata", "metadata"},
+        {"PreserveRegisters", "preserve-registers"},
+        {"Parity", "parity"},
         {"IndentWidth", "indent"},
         {"OptimizationPasses", "optimization-passes"},
         {"MaxNesting", "max-nesting"},
@@ -170,6 +174,34 @@ void ApplyOption(Options &S, std::string_view Key, std::string_view Value)
         S.ArgumentPrefix = Value;
     else if (Key == "fallback")
         S.AllowFallback = Boolean(Value);
+    else if (Key == "legacy-class-opcodes")
+        S.LegacyClassOpcodes = Boolean(Value);
+    else if (Key == "preserve-registers")
+        S.PreserveRegisters = Boolean(Value);
+    else if (Key == "parity")
+    {
+        // Output meant to recompile to the original bytes: no metadata, debug names
+        // as written, table constructors as compiled, and every compiler-kept local.
+        bool Enabled = Boolean(Value);
+        ApplyOption(S, "metadata", Enabled ? "false" : "true");
+        S.PreserveRegisters = Enabled;
+        S.CompactArrays = !Enabled;
+        if (Enabled)
+        {
+            S.Naming = VariableNaming::Debug;
+            S.Casing = VariableCase::Preserve;
+            S.AllowFallback = false;
+            S.ForceStateMachine = false;
+        }
+    }
+    else if (Key == "metadata")
+    {
+        // Group switch for every annotation that is not program text: the header,
+        // line, upvalue, and upvalue-index comments, and function/GC/require locators.
+        bool Enabled = Boolean(Value);
+        S.IncludeHeader = S.IncludeLineComments = S.IncludeUpvalueComments = S.IncludeUpvalueIndexes = Enabled;
+        S.IncludeFunctionLocators = S.IncludeGcLocators = S.IncludeRequireLocators = Enabled;
+    }
     else if (Key == "state-machine")
         S.ForceStateMachine = Boolean(Value);
     else if (Key == "indent")

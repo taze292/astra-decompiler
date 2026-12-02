@@ -354,9 +354,12 @@ std::string Engine::Resolve(std::string Text)
                     // same collision scan for each short-lived debug local.
                     auto &Suffix = Suffixes[Base];
                     Suffix = std::max(Suffix, 2u);
+                    // Keep numeric names readable: `Vector2` -> `Vector2_2`,
+                    // not `Vector22`, and `Value12Capture` -> `Value12Capture_2`.
+                    const auto Separator = Base.find_first_of("0123456789") == std::string::npos ? "" : "_";
                     do
                     {
-                        S.Name = Base + std::to_string(Suffix++);
+                        S.Name = Base + Separator + std::to_string(Suffix++);
                     } while (Taken.count(S.Name));
                 }
             }

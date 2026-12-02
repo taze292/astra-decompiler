@@ -1,4 +1,5 @@
 #include "Reconstruction.hpp"
+#include <optional>
 #include <charconv>
 
 namespace Astra::Detail
@@ -335,9 +336,15 @@ bool Function::Optimize(std::vector<Statement> &Nodes)
                 if (Replaceable && From.size() == 1 && S.Text == Token(From.front()) && From.front() != S.Left[0] &&
                     !E.Symbols[From.front()].Cell && !E.Symbols[From.front()].ReferenceAlias && !Copy.Cell && !Copy.ReferenceAlias)
                 {
-                    bool Initialized = (E.Symbols[From.front()].Parameter && WritesCount[From.front()] == 0) ||
-                                       (LoopVariables.count(From.front()) && WritesCount[From.front()] == 1);
-                    if (WritesCount[From.front()] == 1)
+                    // A plain source read from an enclosing scope is already
+                    // initialized when this list runs, even though its defining
+                    // statement lives in another function's statement list.
+                    const auto &Source = E.Symbols[From.front()];
+                    const auto SourceWrites = WritesCount[From.front()];
+                    bool Initialized = (Source.Parameter && SourceWrites == 0) ||
+                                       (LoopVariables.count(From.front()) && SourceWrites == 1) ||
+                                       (Source.Owner != Id && SourceWrites == 0);
+                    if (SourceWrites == 1)
                         for (std::size_t J = 0; J < N; ++J)
                             Initialized |= std::find(Nodes[J].Left.begin(), Nodes[J].Left.end(), From.front()) != Nodes[J].Left.end();
                     const auto Expected = Reads[S.Left[0]];
@@ -416,7 +423,10 @@ bool Function::Optimize(std::vector<Statement> &Nodes)
                 if (Next.Text.ends_with(Suffix))
                 {
                     auto Target = Next.Text.substr(0, Next.Text.size() - Suffix.size());
-                    if (Target.find('.') != std::string::npos && Target.find('[') == std::string::npos && PrefixExpression(Target))
+                    // In parity mode a global target is folded too: `function add()` keeps the
+                    // closure in a temporary register, while `local function` would claim one.
+                    bool GlobalTarget = E.Settings.PreserveRegisters && Identifier(Target) && E.GlobalNames.count(Target);
+                    if ((GlobalTarget || Target.find('.') != std::string::npos) && Target.find('[') == std::string::npos && PrefixExpression(Target))
                     {
                         auto Args = Tokens(S.Text.substr(9, S.Text.find(')') - 9));
                         if (E.Settings.MethodSyntax && !Args.empty() && !E.GlobalNames.count("self"))
@@ -967,6 +977,125 @@ bool Function::Optimize(std::vector<Statement> &Nodes)
     };
     Tables(Nodes);
     return Changed;
+}
+
+// Parity mode: rebuild the multi-target statements the compiler flattened.
+//
+// 1. Debug locals that start at the same pc came from one statement:
+//    `local x = 1; local y = 2` -> `local x, y = 1, 2`.
+// 2. Luau compiles `x, y = y, x` (all locals) by evaluating each value in
+//    order, into the target register or, when a later value still reads that
+//    target, into a temporary; the temporaries then move into their targets:
+//    `T = y; y = x; x = T` -> `x, y = y, x`.
+void Function::GroupAssignments(std::vector<Statement> &Nodes)
+{
+    std::function<bool(const Statement &, unsigned)> Mentions = [&](const Statement &S, unsigned U)
+    {
+        if (S.Text.find(Token(U)) != std::string::npos || std::find(S.Left.begin(), S.Left.end(), U) != S.Left.end())
+            return true;
+        return std::any_of(S.Body.begin(), S.Body.end(), [&](const Statement &C) { return Mentions(C, U); }) ||
+               std::any_of(S.Else.begin(), S.Else.end(), [&](const Statement &C) { return Mentions(C, U); });
+    };
+    auto Single = [&](const Statement &S)
+    {
+        return S.Type == Kind::Assign && S.Left.size() == 1 && !S.Constructor && !S.ListItem && !S.Text.starts_with("function(") &&
+               !E.Symbols[S.Left[0]].Cell;
+    };
+    auto Start = [&](unsigned U)
+    {
+        auto Found = DebugStarts.find(U);
+        return Found == DebugStarts.end() ? std::optional<unsigned>{} : std::optional<unsigned>{Found->second};
+    };
+    for (auto &S : Nodes)
+    {
+        GroupAssignments(S.Body);
+        GroupAssignments(S.Else);
+    }
+    std::set<unsigned> Seen;
+    for (std::size_t N = 0; N < Nodes.size(); ++N)
+    {
+        auto &First = Nodes[N];
+        if (!Single(First))
+            continue;
+        // (1) One declaration group: every member is first defined here.
+        if (auto Pc = Start(First.Left[0]); Pc && !Seen.count(First.Left[0]))
+        {
+            std::size_t J = N + 1;
+            while (J < Nodes.size() && Single(Nodes[J]) && Start(Nodes[J].Left[0]) == Pc && !Seen.count(Nodes[J].Left[0]))
+                ++J;
+            if (J > N + 1)
+            {
+                std::string Values = First.Text;
+                for (std::size_t K = N + 1; K < J; ++K)
+                {
+                    First.Left.push_back(Nodes[K].Left[0]);
+                    Values += ", " + Nodes[K].Text;
+                }
+                First.Text = Values;
+                First.Pure = false;
+                Nodes.erase(Nodes.begin() + std::ptrdiff_t(N + 1), Nodes.begin() + std::ptrdiff_t(J));
+            }
+            for (auto U : First.Left)
+                Seen.insert(U);
+            continue;
+        }
+        for (auto U : First.Left)
+            Seen.insert(U);
+        // (2) Conflict temporaries: only at D2, where a temporary is a value
+        // without a debug local and every target is an already declared local.
+        const auto &Symbol = E.Symbols[First.Left[0]];
+        if (P.Locals.empty() || Symbol.Debug || Symbol.Captured || Start(First.Left[0]))
+            continue;
+        std::vector<std::size_t> Prefix{N};
+        std::vector<unsigned> Temps{First.Left[0]};
+        std::size_t J = N + 1;
+        for (; J < Nodes.size() && Single(Nodes[J]); ++J)
+        {
+            auto U = Nodes[J].Left[0];
+            if (Nodes[J].Text == Token(Temps.front()))
+                break;
+            if (Start(U) && Seen.count(U))
+                Prefix.push_back(J);
+            else if (!E.Symbols[U].Debug && !E.Symbols[U].Captured && !Start(U))
+            {
+                Prefix.push_back(J);
+                Temps.push_back(U);
+            }
+            else
+                break;
+        }
+        // Moves follow in the order of their temporaries.
+        std::map<unsigned, unsigned> Target;
+        std::size_t M = J;
+        for (auto T : Temps)
+        {
+            if (M >= Nodes.size() || !Single(Nodes[M]) || Nodes[M].Text != Token(T) || !Start(Nodes[M].Left[0]) ||
+                !Seen.count(Nodes[M].Left[0]))
+                break;
+            Target[T] = Nodes[M++].Left[0];
+        }
+        if (Target.size() != Temps.size() || Prefix.size() < 2)
+            continue;
+        bool Escapes = false;
+        // Each temporary is used exactly twice: its definition and its move.
+        for (auto T : Temps)
+            Escapes = Escapes || std::count_if(Nodes.begin() + std::ptrdiff_t(N), Nodes.end(), [&](const Statement &S) { return Mentions(S, T); }) != 2;
+        if (Escapes)
+            continue;
+        Statement Merged = First;
+        Merged.Left.clear();
+        Merged.Pure = false;
+        std::string Values;
+        for (auto K : Prefix)
+        {
+            auto U = Nodes[K].Left[0];
+            Merged.Left.push_back(Target.count(U) ? Target[U] : U);
+            Values += (Values.empty() ? "" : ", ") + Nodes[K].Text;
+        }
+        Merged.Text = Values;
+        Nodes[N] = std::move(Merged);
+        Nodes.erase(Nodes.begin() + std::ptrdiff_t(N + 1), Nodes.begin() + std::ptrdiff_t(M));
+    }
 }
 
 } // namespace Astra::Detail

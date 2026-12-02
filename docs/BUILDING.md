@@ -31,6 +31,16 @@ For a Luau checkout elsewhere:
 ./build.ps1 -Test -LuauDirectory C:/path/to/luau
 ```
 
+The decompiler library and `astra` build without a Luau checkout; only the tests and fixture tools need one. A `build` folder copied from another checkout fails to configure; pass `-BuildDirectory` or delete it.
+
+To build a compiler for every Luau release and run the parity gate across them:
+
+```powershell
+./dev/tools/ListLuauVersions.ps1          # refresh dev/luau-versions.json after a new Luau tag
+./dev/tools/BuildMatrix.ps1 -Tags all     # artifacts/matrix/bin/luauc-<tag>.exe (needs clang-cl)
+./dev/tools/RunParity.ps1 -Tags tier1     # artifacts/parity/<time>/results.csv
+```
+
 ## Linux and macOS
 
 Use CMake 3.20 or newer and a C++20 compiler:

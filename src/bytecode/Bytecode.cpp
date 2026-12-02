@@ -70,16 +70,35 @@ class Reader
     }
 };
 
-void Decode(Chunk &C, OpcodeEncoding Encoding)
+void Decode(Chunk &C, OpcodeEncoding Encoding, bool LegacyClassOpcodes)
 {
-    auto Op = [Encoding](std::uint32_t Word) -> LuauOpcode
+    auto Raw = [Encoding](std::uint32_t Word)
     {
         unsigned Code = Word & 255;
         if (Encoding == OpcodeEncoding::Roblox)
             Code = (Code * 203) & 255; // Multiplicative inverse of 227 modulo 256.
+        return Code;
+    };
+    // Bytecode v1/v2 used slots 60/62/71/72 for operations that v3 removed and
+    // later releases reassigned (see Spec.hpp). Report them as LegacyOpcode
+    // values; the loop below rewrites them into their v3 equivalents.
+    bool Legacy = C.Version <= 2;
+    bool LegacyClasses = C.Version == 100 && LegacyClassOpcodes;
+    auto Op = [&](std::uint32_t Word) -> LuauOpcode
+    {
+        unsigned Code = Raw(Word);
+        if (LegacyClasses && Code > LEGACY_NEWCLASS)
+            throw Error("Unknown opcode " + std::to_string(Code) + " for Luau 0.732-0.734 class bytecode");
         if (Code >= LOP__COUNT)
             throw Error("Unknown opcode " + std::to_string(Code));
         return LuauOpcode(Code);
+    };
+    auto IsLegacy = [&](unsigned Code)
+    {
+        if (Legacy)
+            return Code == LEGACY_FORGLOOP_INEXT || Code == LEGACY_FORGLOOP_NEXT || Code == LEGACY_JUMPIFEQK ||
+                   Code == LEGACY_JUMPIFNOTEQK;
+        return LegacyClasses && Code == LEGACY_NEWCLASS;
     };
     for (unsigned Id = 0; Id < C.Prototypes.size(); ++Id)
     {
@@ -102,17 +121,72 @@ void Decode(Chunk &C, OpcodeEncoding Encoding)
         {
             std::uint32_t Word = P.Code[Pc];
             Instruction I;
-            I.Op = Op(Word);
+            unsigned Code = Raw(Word);
+            I.Op = IsLegacy(Code) ? LOP_NOP : Op(Word);
             I.Pc = Pc;
-            I.Next = Pc + Luau::getOpLength(I.Op);
-            I.A = LUAU_INSN_A(Word);
-            I.B = LUAU_INSN_B(Word);
-            I.C = LUAU_INSN_C(Word);
-            I.D = LUAU_INSN_D(Word);
-            I.E = LUAU_INSN_E(Word);
+            I.Next = Pc + Spec::OpLength(I.Op);
+            I.A = Spec::InsnA(Word);
+            I.B = Spec::InsnB(Word);
+            I.C = Spec::InsnC(Word);
+            I.D = Spec::InsnD(Word);
+            I.E = Spec::InsnE(Word);
+            if (IsLegacy(Code))
+            {
+                switch (Code)
+                {
+                case LEGACY_FORGLOOP_INEXT:
+                case LEGACY_FORGLOOP_NEXT:
+                    // Same encoding and semantics as FORGLOOP with two variables, but no AUX word.
+                    I.Op = LOP_FORGLOOP;
+                    I.Next = Pc + 1;
+                    I.Aux = 2 | (Code == LEGACY_FORGLOOP_INEXT ? 0x80000000u : 0u);
+                    break;
+                case LEGACY_NEWCLASS:
+                    I.Op = LOP_NEWCLASS;
+                    I.Next = Pc + Spec::OpLength(LOP_NEWCLASS);
+                    break;
+                default:
+                {
+                    // JUMPIFEQK/JUMPIFNOTEQK A D AUX=constant: the v3 JUMPXEQK* form
+                    // carries the constant kind in the opcode and NOT in the AUX high bit.
+                    I.Next = Pc + 2;
+                    if (I.Next > P.Code.size())
+                        throw Error("Missing AUX word");
+                    std::uint32_t Index = P.Code[Pc + 1];
+                    std::uint32_t Not = Code == LEGACY_JUMPIFNOTEQK ? 0x80000000u : 0u;
+                    const auto &Value = K(Index);
+                    switch (Value.Tag)
+                    {
+                    case LBC_CONSTANT_NIL:
+                        I.Op = LOP_JUMPXEQKNIL;
+                        I.Aux = Not;
+                        break;
+                    case LBC_CONSTANT_BOOLEAN:
+                        I.Op = LOP_JUMPXEQKB;
+                        I.Aux = Not | (Value.Index ? 1u : 0u);
+                        break;
+                    case LBC_CONSTANT_NUMBER:
+                        I.Op = LOP_JUMPXEQKN;
+                        I.Aux = Not | Index;
+                        break;
+                    case LBC_CONSTANT_STRING:
+                        I.Op = LOP_JUMPXEQKS;
+                        I.Aux = Not | Index;
+                        break;
+                    default:
+                        throw Error("JUMPIFEQK compares with an unsupported constant");
+                    }
+                    if (Index > 0xffffff)
+                        throw Error("JUMPIFEQK constant index out of range");
+                    break;
+                }
+                }
+            }
             if (I.Next > P.Code.size())
                 throw Error("Missing AUX word");
-            if (I.Next > Pc + 1)
+            if (I.Next > Pc + 1 && !IsLegacy(Code))
+                I.Aux = P.Code[Pc + 1];
+            else if (Code == LEGACY_NEWCLASS && LegacyClasses)
                 I.Aux = P.Code[Pc + 1];
             if (I.Op == LOP_NEWCLOSURE || I.Op == LOP_DUPCLOSURE)
             {
@@ -139,7 +213,7 @@ void Decode(Chunk &C, OpcodeEncoding Encoding)
                     auto Capture = P.Code[I.Next++];
                     if (Op(Capture) != LOP_CAPTURE)
                         throw Error("Expected CAPTURE instruction");
-                    auto Kind = LUAU_INSN_A(Capture), Index = LUAU_INSN_B(Capture);
+                    auto Kind = Spec::InsnA(Capture), Index = Spec::InsnB(Capture);
                     if (Kind > LCT_UPVAL)
                         throw Error("Invalid capture kind");
                     if (I.Op == LOP_DUPCLOSURE && Kind == LCT_REF)
@@ -382,10 +456,10 @@ void Decode(Chunk &C, OpcodeEncoding Encoding)
             auto Target = I.Target();
             // -1 is also a possible (invalid) encoded destination. Determine
             // whether this is a jump from the opcode, not the target sentinel.
-            bool HasTarget = Luau::isJumpD(I.Op) || I.Op == LOP_JUMPX || (I.Op == LOP_LOADB && I.C);
+            bool HasTarget = Spec::IsJumpD(I.Op) || I.Op == LOP_JUMPX || (I.Op == LOP_LOADB && I.C);
             if (HasTarget && (Target < 0 || P.AtPc(unsigned(Target)) < 0))
                 throw Error("Jump target is outside code or inside AUX/CAPTURE words at PC " + std::to_string(I.Pc));
-            if (Luau::isFastCall(I.Op))
+            if (Spec::IsFastCall(I.Op))
             {
                 auto Call = P.AtPc(I.Pc + I.C + 1);
                 if (Call < 0 || (P.Instructions[Call].Op != LOP_CALL && P.Instructions[Call].Op != LOP_CALLFB))
@@ -401,7 +475,7 @@ void Decode(Chunk &C, OpcodeEncoding Encoding)
 
 int Instruction::Target() const
 {
-    if (Luau::isJumpD(Op))
+    if (Spec::IsJumpD(Op))
         return int(Pc) + 1 + D;
     if (Op == LOP_JUMPX)
         return int(Pc) + 1 + E;
@@ -501,8 +575,8 @@ Chunk ReadBytecode(std::string_view Data, const Options &Settings)
     C.Version = R.Read<std::uint8_t>();
     if (!C.Version)
         throw Error("Compiler error: " + std::string(R.Take(Data.size() - R.Offset)));
-    if (C.Version < 3 || (C.Version > 14 && C.Version != 100))
-        throw Error("Unsupported bytecode version " + std::to_string(C.Version) + "; expected raw Luau bytecode 3..14 or 100");
+    if (C.Version > 14 && C.Version != 100)
+        throw Error("Unsupported bytecode version " + std::to_string(C.Version) + "; expected raw Luau bytecode 1..14 or 100");
     if (C.Version >= 4)
     {
         C.Types = R.Read<std::uint8_t>();
@@ -552,6 +626,7 @@ Chunk ReadBytecode(std::string_view Data, const Options &Settings)
         }
         unsigned CodeCount = R.Count(4);
         P.Code.reserve(CodeCount);
+        P.CodeOffset = R.Offset;
         for (unsigned J = 0; J < CodeCount; ++J)
             P.Code.push_back(R.Read<std::uint32_t>());
         unsigned ConstantCount = R.Count();
@@ -655,7 +730,8 @@ Chunk ReadBytecode(std::string_view Data, const Options &Settings)
                 R.Fail("invalid child prototype reference");
             P.Children.push_back(Child);
         }
-        P.Line = unsigned(R.Var());
+        // Version 1 predates Proto::linedefined.
+        P.Line = C.Version >= 2 ? unsigned(R.Var()) : 0;
         P.Name = String();
         if (R.Read<std::uint8_t>())
         {
@@ -729,19 +805,19 @@ Chunk ReadBytecode(std::string_view Data, const Options &Settings)
         R.Fail("main prototype index out of range");
     auto TrailingBytes = Data.size() - R.Offset;
     if (Settings.Encoding != OpcodeEncoding::Auto)
-        Decode(C, Settings.Encoding);
+        Decode(C, Settings.Encoding, Settings.LegacyClassOpcodes);
     else
     {
         try
         {
-            Decode(C, OpcodeEncoding::Plain);
+            Decode(C, OpcodeEncoding::Plain, Settings.LegacyClassOpcodes);
         }
         catch (const Error &Plain)
         {
             std::string First = Plain.what();
             try
             {
-                Decode(C, OpcodeEncoding::Roblox);
+                Decode(C, OpcodeEncoding::Roblox, Settings.LegacyClassOpcodes);
             }
             catch (const Error &Encoded)
             {
@@ -902,7 +978,7 @@ std::string OpcodeName(LuauOpcode Op)
                                   "FINCONSTRUCT",
                                   "GETPRIVATEFIELD",
                                   "SETPRIVATEFIELD"};
-    static_assert(std::size(Names) == LOP__COUNT, "Update opcode names for the supplied Luau version");
+    static_assert(std::size(Names) == LOP__COUNT, "Opcode names must match Spec.hpp");
     return Names[unsigned(Op)];
 }
 
@@ -934,7 +1010,8 @@ std::string Disassemble(std::string_view Bytecode, const Options &Settings)
         {
             Out << std::setw(6) << I.Pc << "  " << std::left << std::setw(18) << OpcodeName(I.Op) << std::right << " A=" << I.A
                 << " B=" << I.B << " C=" << I.C << " D=" << I.D;
-            if (Luau::getOpLength(I.Op) == 2)
+            // Legacy v1/v2 FORGLOOP_(I)NEXT decode as FORGLOOP with a synthesized AUX; print what the stream holds.
+            if (I.Next - I.Pc - unsigned(I.Captures.size()) == 2)
                 Out << " AUX=" << I.Aux;
             if (I.Target() != -1)
                 Out << " -> " << I.Target();

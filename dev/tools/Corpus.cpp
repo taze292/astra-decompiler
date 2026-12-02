@@ -20,6 +20,14 @@
 #include <sstream>
 #include <thread>
 
+// Raw bytecode here follows Astra's own numbering (src/bytecode/Spec.hpp), not
+// whichever Luau release the compiler/VM come from.
+using Astra::LuauOpcode;
+using enum Astra::LuauOpcode;
+using enum Astra::LuauBytecodeTag;
+using enum Astra::LuauBuiltinFunction;
+using enum Astra::LuauCaptureType;
+
 namespace
 {
 struct Report

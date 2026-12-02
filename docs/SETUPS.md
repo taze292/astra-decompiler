@@ -59,7 +59,9 @@ auto Source = Result.Source;
 
 ## Compatibility
 
-Astra reads serialized Luau versions 3–14, type metadata 1–3, and the experimental version-100 envelope.
+Astra reads serialized Luau versions 1–14, type metadata 1–3, and the experimental version-100 envelope. That is the output of every Luau release from 0.501 through 0.748 (the newest release as of 2026-12-02) and `master`; [dev/luau-versions.json](../dev/luau-versions.json) lists each release with its bytecode range. Version-100 bytecode from Luau 0.732–0.734 needs `legacy-class-opcodes=true`. Bytecode v1–2 legacy opcodes (`FORGLOOP_NEXT`, `FORGLOOP_INEXT`, `JUMPIFEQK`, `JUMPIFNOTEQK`) are translated to their current forms.
+
+For byte-parity testing, `parity=true` (`--parity`) writes output with no header, comments, or locators, meant to recompile to the original bytecode. The parity gate (`dev/tools/RunParity.ps1`) compares bytecode with line information and string-table order excluded; [dev/PARITY_PLAN.md](../dev/PARITY_PLAN.md) defines it.
 
 Original comments, formatting, stripped identifiers, and source types are not recoverable exactly. Unsupported bytecode, invalid metadata, and exceeded processing limits are reported as errors. `AllowFallback=false` is the default: a reconstruction failure returns an error instead of an inserted state machine. Developers can explicitly enable fallback for diagnosis. `--stats` reports the number of fallback functions.
 

@@ -349,6 +349,26 @@ void Function::BuildDataflow()
                 }
             }
     }
+    // Luau never reuses a live local's register as a temporary, so every write to
+    // that register inside the local's debug range is an assignment to it (a
+    // swap such as x, y = y, x writes both locals in place).
+    if (E.Settings.PreserveRegisters)
+        for (const auto &L : P.Locals)
+        {
+            auto It = std::lower_bound(P.Instructions.begin(), P.Instructions.end(), L.Start,
+                                       [](const Instruction &I, unsigned Pc) { return I.Pc < Pc; });
+            if (It == P.Instructions.end() || L.Register >= P.Stack)
+                continue;
+            auto Index = std::size_t(It - P.Instructions.begin());
+            if (!Visited[Index])
+                continue;
+            unsigned Start = ReadSymbols[Index][L.Register];
+            for (auto J = Index; J < Count && P.Instructions[J].Pc < L.End; ++J)
+                if (Visited[J])
+                    for (auto [Register, Definition] : Definitions[J])
+                        if (Register == L.Register)
+                            Union(Start, Definition);
+        }
     std::vector<unsigned> RootSymbol(Parent.size(), Missing);
     for (unsigned R = 0; R < P.Stack; ++R)
         if (R < P.Parameters || Cells.count(R))
@@ -391,11 +411,47 @@ void Function::BuildDataflow()
         }
     }
 
+    for (const auto &L : P.Locals)
+    {
+        auto It = std::lower_bound(P.Instructions.begin(), P.Instructions.end(), L.Start,
+                                   [](const Instruction &I, unsigned Pc) { return I.Pc < Pc; });
+        if (It != P.Instructions.end() && L.Register < P.Stack)
+            DebugStarts.emplace(ReadSymbols[std::size_t(It - P.Instructions.begin())][L.Register], L.Start);
+    }
     for (auto D : CapturedDefinitions)
     {
         auto &S = E.Symbols[RootSymbol[Find(D)]];
         S.Keep = true;
         S.ReferenceAlias = true;
+    }
+    // Without debug locals, recover locals from Luau's register discipline:
+    // locals sit below temporaries and a temporary is consumed exactly once by
+    // an instruction whose result lands at or below it. A value that is read
+    // twice, copied upward by MOVE, or read by an instruction writing a higher
+    // register therefore lived in a local; keep it so recompiling allocates it.
+    if (E.Settings.PreserveRegisters && P.Locals.empty())
+    {
+        std::unordered_map<unsigned, unsigned> ReadCount;
+        for (unsigned J = 0; J < Count; ++J)
+        {
+            const auto &I = P.Instructions[J];
+            if (!Visited[J] || I.Op == LOP_FORNPREP || I.Op == LOP_FORNLOOP || I.Op == LOP_FORGPREP || I.Op == LOP_FORGPREP_NEXT ||
+                I.Op == LOP_FORGPREP_INEXT || I.Op == LOP_FORGLOOP)
+                continue;
+            auto Written = Writes(I, P);
+            unsigned Low = Written.empty() ? P.Stack : *std::min_element(Written.begin(), Written.end());
+            for (unsigned R : Reads(I, P))
+            {
+                if (R >= P.Stack)
+                    continue;
+                auto &S = E.Symbols[ReadSymbols[J][R]];
+                if (S.Parameter || S.Cell)
+                    continue;
+                bool Upward = I.Op == LOP_MOVE ? I.A > R : !Written.empty() && Low > R;
+                if (++ReadCount[ReadSymbols[J][R]] > 1 || Upward)
+                    S.Keep = true;
+            }
+        }
     }
     for (const auto &[Capture, Headers] : CaptureLoopHeaders)
     {

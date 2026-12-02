@@ -8,6 +8,14 @@
 #include <string>
 #include <vector>
 
+// Raw bytecode here follows Astra's own numbering (src/bytecode/Spec.hpp), not
+// whichever Luau release the compiler/VM come from.
+using Astra::LuauOpcode;
+using enum Astra::LuauOpcode;
+using enum Astra::LuauBytecodeTag;
+using enum Astra::LuauBuiltinFunction;
+using enum Astra::LuauCaptureType;
+
 namespace
 {
 unsigned Checks = 0;
@@ -89,9 +97,9 @@ std::string Bytecode(const std::vector<Proto> &Protos, bool Encoded, unsigned Ve
             uint32_t Instruction = P.Code[Pc];
             auto Op = LuauOpcode(Instruction & 255);
             Word(Body, Encoded ? ((Instruction & ~255u) | ((unsigned(Op) * 227) & 255)) : Instruction);
-            for (int Aux = 1; Aux < Luau::getOpLength(Op); ++Aux)
+            for (int Aux = 1; Aux < Astra::Spec::OpLength(Op); ++Aux)
                 Word(Body, P.Code[Pc + unsigned(Aux)]);
-            Pc += unsigned(Luau::getOpLength(Op));
+            Pc += unsigned(Astra::Spec::OpLength(Op));
         }
         Var(Body, unsigned(P.Constants.size()));
         for (const auto &K : P.Constants)
@@ -160,7 +168,7 @@ int main()
         {
             Proto P;
             P.Constants = {std::string(1, char(LBC_CONSTANT_NIL))};
-            const bool Aux = Luau::getOpLength(Op) == 2;
+            const bool Aux = Astra::Spec::OpLength(Op) == 2;
             P.Code = {ABC(Op, LBF_MATH_ABS, 255, Aux ? 1 : 0)};
             if (Aux)
                 P.Code.push_back(0);

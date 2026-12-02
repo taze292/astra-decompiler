@@ -130,6 +130,8 @@ class Function
     std::vector<unsigned> Registers;
     std::vector<unsigned> LocalSymbols;
     std::vector<unsigned> LocalStarts;
+    // Symbol -> start pc of its debug local; equal starts mean one `local` statement.
+    std::unordered_map<unsigned, unsigned> DebugStarts;
     std::vector<unsigned> Parameters;
     std::vector<std::vector<unsigned>> ReadSymbols, WriteSymbols;
     std::unordered_map<unsigned, unsigned> DefinitionCounts;
@@ -188,6 +190,7 @@ class Function
     unsigned Index(unsigned Pc) const;
     int OpenBaseAt(unsigned Pc) const;
     bool Optimize(std::vector<Statement> &Nodes);
+    void GroupAssignments(std::vector<Statement> &Nodes);
     std::string Render(const std::vector<Statement> &Nodes, unsigned Indent, std::set<unsigned> &Declared, const std::set<unsigned> &Hoist);
 
   public:

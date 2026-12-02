@@ -159,4 +159,26 @@ local function identity(value) return value end
 local function twice(value) return value * 2 end
 return identity(twice)(7)
 )"},
+    {"optimizer_enclosing_function_alias", R"(
+local function target(value) return value * 3 end
+local function use()
+    local alias = target
+    return alias(5)
+end
+return use()
+)"},
+    {"optimizer_enclosing_reassigned_alias", R"(
+local function outer()
+    local current = function() return 1 end
+    local function use()
+        local alias = current
+        current = function() return 2 end
+        return alias()
+    end
+    local before = use()
+    local after = current()
+    return before, after
+end
+return outer()
+)"},
 };

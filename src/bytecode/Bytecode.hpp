@@ -2,8 +2,7 @@
 
 #include <cstdint>
 
-#include "Luau/Bytecode.h"
-#include "Luau/BytecodeUtils.h"
+#include "Spec.hpp"
 #include "Astra/Decompiler.hpp"
 #include <array>
 #include <map>
@@ -47,6 +46,8 @@ struct Prototype
     unsigned Line = 0;
     std::string Name;
     std::vector<std::uint32_t> Code;
+    // Byte offset of Code[0] in the input, for tools that rewrite instructions in place.
+    std::size_t CodeOffset = 0;
     std::vector<Constant> Constants;
     std::vector<unsigned> Children;
     std::vector<unsigned> Lines;

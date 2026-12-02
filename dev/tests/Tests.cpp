@@ -3,6 +3,7 @@
 #include "Luau/BytecodeUtils.h"
 #include "Luau/Common.h"
 #include "Luau/Compiler.h"
+#include "LuauCompat.hpp"
 #include "lua.h"
 #include "lualib.h"
 #include <algorithm>
@@ -13,6 +14,8 @@
 #include <tuple>
 #include <vector>
 
+#if ASTRA_LUAU_HAS_BYTECODE_ENCODER
+// Luau's own encoder hook (removed in 0.747); newer releases use AstraTest::RobloxEncode.
 class RobloxEncoder : public Luau::BytecodeEncoder
 {
   public:
@@ -26,6 +29,7 @@ class RobloxEncoder : public Luau::BytecodeEncoder
         }
     }
 };
+#endif
 
 std::string Execute(const std::string &Bytes, unsigned Budget = 100000)
 {
@@ -286,7 +290,8 @@ int main()
         }
         Compile.debugLevel = 2;
         Compile.optimizationLevel = 1;
-        const std::string StyleSource = "local Shared = 7\n"
+        // select() keeps Shared a real upvalue: from Luau 0.747 a constant local is folded into its closures.
+        const std::string StyleSource = "local Shared = select(1, 7)\n"
                                         "local function Probe(Input)\n"
                                         "    local First = Input.Name\n"
                                         "    local Second = Input.Value\n"
@@ -474,7 +479,9 @@ int main()
             Passed++;
         }
     }
+#if ASTRA_LUAU_HAS_BYTECODE_ENCODER
     RobloxEncoder Encoder;
+#endif
     // Luau promotes version flags into its default target over time. Exercise
     // the default version plus every version-raising flag this checkout still has.
     std::vector<std::pair<unsigned, std::string>> Versions{{unsigned(std::uint8_t(Luau::compile("return 1")[0])), ""}};
@@ -506,7 +513,13 @@ int main()
                 Luau::CompileOptions Options;
                 Options.debugLevel = 2;
                 auto Plain = Luau::compile(Source, Options);
+#if ASTRA_LUAU_HAS_BYTECODE_ENCODER
                 auto Encoded = Luau::compile(Source, Options, {}, &Encoder);
+                if (Encoded != AstraTest::CompileRoblox(Source, Options))
+                    throw std::runtime_error("RobloxEncode disagrees with Luau::BytecodeEncoder");
+#else
+                auto Encoded = AstraTest::CompileRoblox(Source, Options);
+#endif
                 auto Expected = Execute(Plain);
                 for (bool Roblox : {false, true})
                 {

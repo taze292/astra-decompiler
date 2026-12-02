@@ -1,6 +1,16 @@
-param([switch]$Test, [string]$Configuration = 'Release', [string]$LuauDirectory = '')
+param([switch]$Test, [string]$Configuration = 'Release', [string]$LuauDirectory = '', [string]$BuildDirectory = '')
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = $PSScriptRoot
+if (-not $BuildDirectory) { $BuildDirectory = "$ProjectRoot/build" }
+$BuildDirectory = [System.IO.Path]::GetFullPath($BuildDirectory)
+# A build directory copied from another checkout keeps that checkout's paths; CMake then refuses to configure.
+$Cache = Join-Path $BuildDirectory 'CMakeCache.txt'
+if (Test-Path -LiteralPath $Cache) {
+    $Line = Select-String -LiteralPath $Cache -Pattern '^CMAKE_CACHEFILE_DIR:INTERNAL=(.*)$' | Select-Object -First 1
+    if ($Line -and [System.IO.Path]::GetFullPath($Line.Matches[0].Groups[1].Value) -ne $BuildDirectory.TrimEnd('\', '/')) {
+        throw "$Cache was created for $($Line.Matches[0].Groups[1].Value). Delete that build directory or pass -BuildDirectory."
+    }
+}
 $CMakeCommand = Get-Command cmake -ErrorAction SilentlyContinue
 $CMakePath = if ($CMakeCommand) { $CMakeCommand.Source } else {
     $Candidates = @(
@@ -10,13 +20,13 @@ $CMakePath = if ($CMakeCommand) { $CMakeCommand.Source } else {
     $Candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 }
 if (-not $CMakePath) { throw 'CMake was not found. Install CMake or use a Visual Studio developer shell.' }
-$ConfigureArguments = @('-S', $ProjectRoot, '-B', "$ProjectRoot/build", '-G', 'Visual Studio 17 2022', '-T', 'ClangCL', '-A', 'x64')
+$ConfigureArguments = @('-S', $ProjectRoot, '-B', $BuildDirectory, '-G', 'Visual Studio 17 2022', '-T', 'ClangCL', '-A', 'x64')
 if ($LuauDirectory) { $ConfigureArguments += "-DASTRA_LUAU_DIR=$LuauDirectory" }
 & $CMakePath @ConfigureArguments
 if ($LASTEXITCODE) { throw 'CMake configuration failed.' }
-& $CMakePath --build "$ProjectRoot/build" --config $Configuration --parallel 8
+& $CMakePath --build $BuildDirectory --config $Configuration --parallel 8
 if ($LASTEXITCODE) { throw 'Build failed.' }
 if ($Test) {
-    & "$([System.IO.Path]::GetDirectoryName($CMakePath))/ctest.exe" --test-dir "$ProjectRoot/build" -C $Configuration --output-on-failure
+    & "$([System.IO.Path]::GetDirectoryName($CMakePath))/ctest.exe" --test-dir $BuildDirectory -C $Configuration --output-on-failure
     if ($LASTEXITCODE) { throw 'Tests failed.' }
 }
