@@ -32,7 +32,11 @@ RETIRED_DOCUMENTS = (
     "OBFUSCATED_CONTROL_FLOW", "PERFORMANCE", "READABILITY_REWRITE",
     "RELIABILITY_UPDATE", "REWRITE_PLAN", "UNIVERSAL_CONTROL_FLOW", "VALIDATION",
 )
-DISCORD_URL = "https://discord.gg/cyjC3QejpG"
+DISCORD_URL = "https://discord.gg/taze"
+# Discord mark (Simple Icons, CC0); the stylesheet fills it with currentColor.
+DISCORD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.028C.533 9.046-.32 13.58.099 18.058a.082.082 0 0 0 .031.056 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.009c.12.1.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03ZM8.02 15.331c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418Zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418Z"/></svg>'
+# The in-browser decompiler, built by site/build_wasm.py.
+WASM_DIRECTORY = ROOT / "artifacts" / "site-wasm"
 LIST_ITEM = re.compile(r"^(\s*)([-+*]|\d+[.)])\s+(.+)$")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})([^`~]*)$")
 
@@ -61,7 +65,7 @@ def copy_fonts(output: Path) -> None:
     cache.mkdir(parents=True, exist_ok=True)
     destination = output / "assets" / "fonts"
     destination.mkdir(parents=True, exist_ok=True)
-    for family in ("Satoshi", "Switzer"):
+    for family in ("Satoshi",):
         cached = cache / f"{family}.woff2"
         if not cached.is_file():
             url = f"https://api.fontshare.com/v2/fonts/download/{family.lower()}"
@@ -220,7 +224,7 @@ class Markdown:
                     raise ValueError(f"Unclosed code fence in {self.source}")
                 language_class = f' class="language-{html.escape(language, quote=True)}"' if re.fullmatch(r"[\w+-]+", language) else ""
                 label = html.escape(language or "text")
-                output.append(f'<div class="code-block"><div class="code-toolbar"><span>{label}</span><button type="button" class="copy-code" aria-label="Copy {label} code" hidden>Copy</button></div><pre><code{language_class}>{html.escape(chr(10).join(code))}\n</code></pre></div>')
+                output.append(f'<div class="code-block"><span class="code-label">{label}</span><pre><code{language_class}>{html.escape(chr(10).join(code))}\n</code></pre></div>')
                 index += 1
                 continue
             heading = re.match(r"^(#{1,6})\s+(.+?)(?:\s+#+)?$", line)
@@ -347,13 +351,37 @@ def document_title(source: Path) -> str:
     return source.stem.replace("_", " ").title()
 
 
+def topbar(current: str, release_url: str, menu: bool = False) -> str:
+    """Shared header for the docs and decompiler pages."""
+    links = "".join(
+        f'<a href="{href}"' + (' aria-current="page"' if href == current else "") + f">{label}</a>"
+        for href, label in (("docs.html", "Docs"), ("decompile.html", "Decompile"))
+    )
+    links += f'<a class="hide-small" href="{release_url}">Download</a>'
+    links += f'<a class="discord-inline" href="{DISCORD_URL}" aria-label="Join the Astra Discord" title="Discord">{DISCORD_ICON}</a>'
+    toggle = '<button type="button" class="menu-toggle" aria-controls="docs-nav" aria-expanded="false">Menu</button>' if menu else ""
+    return f'<header class="topbar"><a class="brand" href="index.html" aria-label="Astra home">Astra</a><nav aria-label="Site">{links}</nav>{toggle}</header>'
+
+
+def fill(template: str, values: dict[str, str], name: str) -> str:
+    """Replace @@KEY@@ placeholders; values are trusted HTML built here."""
+    for key, value in values.items():
+        template = template.replace("@@" + key + "@@", value)
+    if re.search(r"@@[A-Z_]+@@", template):
+        raise ValueError(f"Unresolved template variable in {name}")
+    return template
+
+
 def build(output: Path, repository: str, ref: str) -> None:
     documents = [ROOT / "docs" / f"{name}.md" for name in PUBLIC_DOCUMENTS]
     pages = {source.resolve(): ("docs.html" if source.stem == "INDEX" else source.stem.lower().replace("_", "-") + ".html") for source in documents}
     if len(set(pages.values())) != len(pages):
         raise ValueError("Documentation filenames produce duplicate site routes")
+    for name in ("astra.js", "astra.wasm"):
+        if not (WASM_DIRECTORY / name).is_file():
+            raise SystemExit(f"{WASM_DIRECTORY / name} is missing: run site/build_wasm.py first")
     output.mkdir(parents=True, exist_ok=True)
-    # Retire previously generated private pages, including in reused previews.
+    # Retire previously generated pages, including in reused previews.
     # Touch only known generated routes directly inside the output directory.
     retired = {path.stem.lower().replace("_", "-") + ".html" for path in (ROOT / "docs").glob("*.md")}
     retired.update(name.lower().replace("_", "-") + ".html" for name in RETIRED_DOCUMENTS)
@@ -362,12 +390,17 @@ def build(output: Path, repository: str, ref: str) -> None:
         stale = output / route
         if stale.is_file() and stale.resolve().parent == output.resolve():
             stale.unlink()
+    for stale_name in ("theme.js", "search-index.json", "assets/fonts/Switzer.woff2"):
+        stale = output / stale_name
+        if stale.is_file():
+            stale.unlink()
     shutil.copyfile(ROOT / "site" / "styles.css", output / "styles.css")
     shutil.copyfile(ROOT / "site" / "app.js", output / "app.js")
-    shutil.copyfile(ROOT / "site" / "theme.js", output / "theme.js")
     shutil.copytree(ROOT / "site" / "assets", output / "assets", dirs_exist_ok=True)
     copy_fonts(output)
     shutil.copyfile(ROOT / "docs" / "Luau-LICENSE.txt", output / "luau-license.txt")
+    for name in ("astra.js", "astra.wasm"):
+        shutil.copyfile(WASM_DIRECTORY / name, output / name)
     (output / ".nojekyll").write_text("", encoding="utf-8")
     titles = {source: document_title(source) for source in documents}
     repository_url = f"https://github.com/{repository}"
@@ -376,87 +409,69 @@ def build(output: Path, repository: str, ref: str) -> None:
     if not version_match:
         raise ValueError("Astra version is missing from CMakeLists.txt")
     version = version_match[1]
-    landing = (ROOT / "site" / "landing.html").read_text(encoding="utf-8")
-    for key, value in {
-        "REPOSITORY_URL": repository_url, "RELEASE_URL": release_url,
-        "DISCORD_URL": DISCORD_URL, "VERSION": version,
-        "EXAMPLE_SOURCE": (ROOT / "site/examples/source.luau").read_text(encoding="utf-8"),
-        "EXAMPLE_OUTPUT": (ROOT / "site/examples/decompiled.luau").read_text(encoding="utf-8"),
-    }.items():
-        landing = landing.replace("@@" + key + "@@", html.escape(value, quote=True))
-    if re.search(r"@@[A-Z_]+@@", landing):
-        raise ValueError("Unresolved landing-page template variable")
+    shared = {
+        "RELEASE_URL": html.escape(release_url, quote=True), "DISCORD_URL": html.escape(DISCORD_URL, quote=True),
+        "DISCORD_ICON": DISCORD_ICON, "VERSION": html.escape(version, quote=True),
+        "ICON_BOOK": icon("book"), "ICON_CODE": icon("code"), "ICON_DOWNLOAD": icon("download"), "ICON_UPLOAD": icon("upload"),
+    }
+    landing = fill((ROOT / "site" / "landing.html").read_text(encoding="utf-8"), shared, "landing.html")
     (output / "index.html").write_text(new_tab_links(landing), encoding="utf-8", newline="\n")
-    guide_names = ("INDEX", "GETTING_STARTED")
-    workflow_names = ("CUSTOMIZATION", "SETUPS")
-    reference_names = ("OPTIONS", "BUILDING")
+    decompile = fill((ROOT / "site" / "decompile.html").read_text(encoding="utf-8"),
+                     {**shared, "TOPBAR": topbar("decompile.html", release_url)}, "decompile.html")
+    (output / "decompile.html").write_text(new_tab_links(decompile), encoding="utf-8", newline="\n")
+    script = fill((ROOT / "site" / "decompile.js").read_text(encoding="utf-8"), {"VERSION": version}, "decompile.js")
+    (output / "decompile.js").write_text(script, encoding="utf-8", newline="\n")
+
     labels = {"INDEX": "Introduction", "GETTING_STARTED": "Installation", "CUSTOMIZATION": "Customization", "SETUPS": "CLI and integrations", "OPTIONS": "All options", "BUILDING": "Build from source"}
-    icons = {"INDEX": "book", "GETTING_STARTED": "download", "CUSTOMIZATION": "sliders", "SETUPS": "terminal", "OPTIONS": "code", "BUILDING": "code"}
-    search_index = []
     for source in documents:
         renderer = Markdown(source, pages, repository, ref)
         body = renderer.render(source.read_text(encoding="utf-8-sig"))
         if source.stem == "INDEX":
             body = body.replace("<ul>", '<ul class="doc-cards">', 1)
-            body = re.sub(
-                r'<ul class="doc-cards">.*?</ul>',
-                lambda match: match[0].replace("</a>", f'{icon("arrow")}</a>'),
-                body, count=1, flags=re.S,
-            )
-        def navigation(items: list[Path]) -> str:
-            return "\n".join(f'<li><a href="{pages[document.resolve()]}"' + (' aria-current="page"' if document == source else "") + f'>{icon(icons[document.stem])}{html.escape(labels[document.stem])}</a></li>' for document in items)
-
-        guides = [document for name in guide_names for document in documents if document.stem == name]
-        workflows = [document for name in workflow_names for document in documents if document.stem == name]
-        reference = [document for name in reference_names for document in documents if document.stem == name]
-        links = f'<section class="nav-group"><h2>Get started</h2><ul>{navigation(guides)}</ul></section><section class="nav-group"><h2>Work with Astra</h2><ul>{navigation(workflows)}</ul></section><section class="nav-group"><h2>Reference</h2><ul>{navigation(reference)}</ul></section>'
-        toc = "\n".join(f'<li class="toc-level-{level}"><a href="#{slug}">{html.escape(title)}</a></li>' for level, title, slug in renderer.headings if level in (2, 3))
+        navigation = "".join(
+            f'<li><a href="{pages[document.resolve()]}"' + (' aria-current="page"' if document == source else "") + f">{html.escape(labels[document.stem])}</a></li>"
+            for document in documents
+        )
+        mobile = f'<div class="mobile-links"><a href="decompile.html">Decompile bytecode</a><a href="{release_url}">Download</a><a href="{DISCORD_URL}">Discord</a></div>'
+        toc = "".join(f'<li class="toc-level-{level}"><a href="#{slug}">{html.escape(title)}</a></li>' for level, title, slug in renderer.headings if level in (2, 3))
+        toc_html = f'<aside class="toc" aria-label="On this page"><p>On this page</p><ul>{toc}</ul></aside>' if toc else '<aside class="toc" aria-hidden="true"></aside>'
         source_url = html.escape(renderer.source_url(source), quote=True)
-        toc_html = f'<aside class="contents" aria-label="On this page"><p>On this page</p><ul>{toc}</ul><div class="contents-help"><a href="{source_url}">View source {icon("external")}</a><a href="{DISCORD_URL}">Get help on Discord {icon("external")}</a></div></aside>' if toc else ""
-        search_text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", body))).strip()
-        search_index.append({"title": titles[source], "url": pages[source.resolve()], "text": search_text, "headings": [title for level, title, slug in renderer.headings if level == 2]})
-        group = "Get started" if source in guides else ("Work with Astra" if source in workflows else "Reference")
         position = documents.index(source)
         adjacent = []
         for offset, direction in ((-1, "Previous"), (1, "Next")):
             if 0 <= position + offset < len(documents):
                 neighbor = documents[position + offset]
-                adjacent.append(f'<a class="page-{direction.lower()}" href="{pages[neighbor.resolve()]}"><span>{direction}</span>{html.escape(labels[neighbor.stem])}</a>')
-        pagination = '<nav class="page-pagination" aria-label="Documentation pages">' + "".join(adjacent) + "</nav>"
+                adjacent.append(f'<a class="{direction.lower()}" href="{pages[neighbor.resolve()]}"><span>{direction}</span>{html.escape(labels[neighbor.stem])}</a>')
         page = f'''<!doctype html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Set up Astra and customize Luau decompilation. Guides, configuration, and developer documentation.">
+    <meta name="description" content="Astra documentation: install, configure, and integrate the Luau decompiler.">
     <title>{html.escape(titles[source])} · Astra</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="assets/fonts/Satoshi.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="styles.css">
-    <link rel="icon" href="assets/astra.svg" type="image/svg+xml">
-    <script src="theme.js"></script>
     <script src="app.js" defer></script>
 </head>
-<body class="documentation">
+<body class="docs">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header docs-header">
-        <a class="brand" href="index.html" aria-label="Astra home"><img src="assets/astra.svg" alt="" width="38" height="38">Astra</a>
-        <button type="button" class="search-trigger" aria-label="Search documentation" hidden>{icon("search")}<span>Search<span class="search-word"> documentation</span>…</span><kbd>Ctrl K</kbd></button>
-        <div class="header-actions"><a class="github-link" href="{repository_url}">GitHub {icon("external")}</a><button class="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false" hidden><svg class="icon theme-sun" aria-hidden="true"><use href="assets/icons.svg#sun"/></svg><svg class="icon theme-moon" aria-hidden="true"><use href="assets/icons.svg#moon"/></svg></button><button type="button" class="mobile-toggle" aria-controls="documentation-nav" aria-expanded="false" hidden>Menu</button></div>
-    </header>
-    <div class="layout">
-        <nav id="documentation-nav" class="sidebar" aria-label="Documentation">{links}<div class="sidebar-community"><p>Bring your Luau into focus.</p><span>Get the Windows release and matching bridge.</span><a href="{release_url}">Download Astra {icon("download")}</a><a href="{DISCORD_URL}">Join the community {icon("external")}</a></div></nav>
-        <main id="content" class="docs-main" tabindex="-1"><div class="breadcrumb"><a href="docs.html">Docs</a><span aria-hidden="true">/</span><span>{group}</span></div><article>{body}</article>
-            {pagination}<footer class="docs-footer"><span>Astra · v{version}</span><a href="{source_url}">View this page on GitHub ↗</a><a href="{DISCORD_URL}">Need a hand? Join Discord ↗</a></footer>
+    {topbar("docs.html", release_url, menu=True)}
+    <div class="docs-layout">
+        <nav id="docs-nav" class="sidebar" aria-label="Documentation"><ul>{navigation}</ul>{mobile}</nav>
+        <main id="content" class="doc" tabindex="-1">
+            <article>{body}</article>
+            <nav class="pager" aria-label="Documentation pages">{"".join(adjacent)}</nav>
+            <footer class="doc-footer"><span>Astra v{html.escape(version)}</span><a href="{source_url}">Edit on GitHub</a><a href="{DISCORD_URL}">Discord</a></footer>
         </main>
         {toc_html}
     </div>
-    <dialog class="search-dialog" aria-labelledby="search-title"><div class="search-heading"><h2 id="search-title">Search documentation</h2><button type="button" class="close-search" aria-label="Close search">Esc</button></div><label class="visually-hidden" for="search-input">Search pages and options</label><input id="search-input" type="search" placeholder="Search pages, options, and guides…" autocomplete="off"><p class="search-status" role="status" aria-live="polite"></p><ul class="search-results"></ul><p class="search-hint">Use Tab to choose a result. Escape closes search.</p></dialog>
 </body>
 </html>
 '''
         (output / pages[source.resolve()]).write_text(new_tab_links(page), encoding="utf-8", newline="\n")
-    (output / "search-index.json").write_text(json.dumps(search_index, ensure_ascii=True, separators=(",", ":")), encoding="utf-8", newline="\n")
     checked = check_links(output)
-    print(f"Built Astra landing page and {len(documents)} public guides; checked {checked} local links and anchors.")
+    print(f"Built the landing page, the decompiler, and {len(documents)} guides; checked {checked} local links and anchors.")
 
 
 def main() -> None:
