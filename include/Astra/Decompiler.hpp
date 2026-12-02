@@ -60,6 +60,14 @@ struct Options
     std::string ArgumentPrefix = "Argument";
     bool ForceStateMachine = false;
     bool AllowFallback = false;
+    // Bytecode version 100 (experimental classes) from Luau 0.732-0.734 numbers
+    // NEWCLASS as opcode 89, which later releases assigned to FASTPCALL. The
+    // version byte cannot tell them apart, so this must be set explicitly.
+    bool LegacyClassOpcodes = false;
+    // Byte-parity output: keep each local the compiler allocated as a local, in
+    // the register and declaration group the bytecode shows, instead of folding
+    // it into expressions. Set by the "parity" option together with metadata=false.
+    bool PreserveRegisters = false;
     unsigned OptimizationPasses = 5;
     unsigned MaxNesting = 128;
     std::size_t MaxAnalysisCells = 16000000;

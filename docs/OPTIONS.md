@@ -45,6 +45,7 @@ Boolean flags accept `true` or `false`; `--no-key` disables an option. Enum valu
 | `locators` | `IncludeFunctionLocators` | true | Master switch for both kinds of function lookup |
 | `gc-locators` | `IncludeGcLocators` | true | Allow `filtergc(...)` lookups |
 | `require-locators` | `IncludeRequireLocators` | true | Allow proven `require(ModulePath)` export paths |
+| `metadata` | (group) | true | Sets `header`, `lines`, `upvalues`, `upvalue-indexes`, `locators`, `gc-locators`, and `require-locators` together; `--no-metadata` gives output with no comments or locators |
 | `filter-line` | `FilterLineField` | `Line` | `Line` or `StartLine`; file/API only, bridge supplies detected metadata |
 | `module-path` | `ModulePath` | empty | Single-line ASCII Instance expression, ≤8,192 bytes; file/API only |
 
@@ -58,6 +59,9 @@ Boolean flags accept `true` or `false`; `--no-key` disables an option. Enum valu
 | `optimization-passes` | `OptimizationPasses` | 5 | Maximum 0–8 simplification passes; stop earlier on convergence; 0 retains noisier lowering |
 | `state-machine` | `ForceStateMachine` | false | Force explicit program-counter control flow for diagnostics; requires AllowFallback=true |
 | `fallback` | `AllowFallback` | false | Opt in to state-machine output when structuring cannot safely finish |
+| `parity` | (group) | false | Byte-parity output: `metadata=false`, `compact-arrays=false`, debug naming with preserved casing, no fallback, and `preserve-registers=true` |
+| `preserve-registers` | `PreserveRegisters` | false | Keep values the compiler held in locals as locals, rebuild `local a, b = ...` groups and `x, y = y, x` assignments from debug ranges, and keep `function name()` for global closures |
+| `legacy-class-opcodes` | `LegacyClassOpcodes` | false | Read opcode 89 as `NEWCLASS` (version-100 bytecode from Luau 0.732–0.734) instead of `FASTPCALL` |
 
 ### Processing limits
 

@@ -207,7 +207,7 @@ bool Function::SingleResultBuiltin(const Instruction &Call) const
     for (auto Pos = Index(Call.Pc), Steps = 0u; Pos-- > 0 && Steps < 16; ++Steps)
     {
         const auto &I = P.Instructions[Pos];
-        if (!Luau::isFastCall(I.Op))
+        if (!Spec::IsFastCall(I.Op))
             continue;
         if (I.Op == LOP_FASTPCALL || I.Op == LOP_FINCONSTRUCT || I.Pc + I.C + 1 != Call.Pc)
             return false;
@@ -220,18 +220,18 @@ bool Function::SingleResultBuiltin(const Instruction &Call) const
         case LBF_STRING_BYTE:
         case LBF_TABLE_INSERT:
         case LBF_TABLE_UNPACK:
-        case LBF_TABLE_CLEAR:
         case LBF_SELECT_VARARG:
         case LBF_BUFFER_WRITEU8:
         case LBF_BUFFER_WRITEU16:
         case LBF_BUFFER_WRITEU32:
         case LBF_BUFFER_WRITEF32:
         case LBF_BUFFER_WRITEF64:
-        case LBF_BUFFER_WRITEINTEGER:
             return false;
         default:
-            // Builtins newer than this table may return any number of values.
-            return I.A <= LBF_TABLE_CLEAR;
+            // Ids from LBF_STABLE_COUNT up mean different builtins in different
+            // Luau releases (0.747 renumbered them), so their result count is
+            // unknown. Keeping the parentheses compiles to the same bytecode.
+            return I.A < LBF_STABLE_COUNT;
         }
     }
     return false;
@@ -522,7 +522,7 @@ void Function::Simple(const Instruction &I, std::vector<Statement> &Out)
                 if (std::any_of(Cells.begin(), Cells.end(), [&](unsigned Reg) { return Reg >= Between.A; }))
                     return false;
             }
-            else if (!Luau::isFastCall(Between.Op) || Between.Op == LOP_FINCONSTRUCT || Imported != P.Stack)
+            else if (!Spec::IsFastCall(Between.Op) || Between.Op == LOP_FINCONSTRUCT || Imported != P.Stack)
                 break;
             Next = Index(Between.Next);
         }
@@ -752,7 +752,7 @@ void Function::Simple(const Instruction &I, std::vector<Statement> &Out)
             for (auto Pos = Index(I.Pc); Getter && Pos-- > 0;)
             {
                 const auto &Load = P.Instructions[Pos];
-                if (Load.Op == LOP_NAMECALL || Luau::isFastCall(Load.Op))
+                if (Load.Op == LOP_NAMECALL || Spec::IsFastCall(Load.Op))
                     continue;
                 if (Load.Op == LOP_LOADK && Load.A == Start && P.Constants[unsigned(Load.D)].Tag == LBC_CONSTANT_STRING)
                 {

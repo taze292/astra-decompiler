@@ -310,6 +310,8 @@ std::string Function::Generate(bool Main)
     for (unsigned Pass = 0; Pass < E.Settings.OptimizationPasses; ++Pass)
         if (!Optimize(Nodes))
             break;
+    if (E.Settings.PreserveRegisters)
+        GroupAssignments(Nodes);
     // Shared-tail reconstruction can leave duplicate terminators. Luau requires
     // return/break/continue to finish their lexical statement list, so discard
     // unreachable suffixes even when optimizer passes are disabled.

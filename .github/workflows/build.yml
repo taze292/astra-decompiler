@@ -1,0 +1,105 @@
+name: Astra build and parity
+
+# PRs: the library without Luau, the test suite on the newest release, and the
+# tier-1 release matrix (first and last tag of every bytecode/type/layout run).
+# Nightly: every Luau release tag plus master.
+on:
+  pull_request:
+    paths-ignore:
+      - docs/**
+      - site/**
+  push:
+    branches: [main]
+    paths-ignore:
+      - docs/**
+      - site/**
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: 'all | tier1 | comma-separated tags'
+        default: tier1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  library:
+    # The decompiler must build with no Luau checkout at all.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            configure: -G "Visual Studio 17 2022" -T ClangCL -A x64
+          - os: windows-latest
+            configure: -G "Visual Studio 17 2022" -A x64
+          - os: ubuntu-latest
+            configure: -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure without Luau
+        run: cmake -S . -B build ${{ matrix.configure }} -DASTRA_LUAU_DIR=${{ runner.temp }}/no-luau
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+      - name: Spec tests
+        run: ctest --test-dir build -C Release --output-on-failure -R Spec
+
+  tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch Luau
+        shell: powershell
+        run: |
+          git clone --filter=blob:none https://github.com/luau-lang/luau.git luau
+          $Tag = (Get-Content -Raw dev/luau-versions.json | ConvertFrom-Json).tags | Where-Object tag -ne 'master' | Select-Object -Last 1
+          git -C luau checkout --quiet $Tag.commit
+      - name: Build and test
+        shell: powershell
+        run: ./build.ps1 -Test -LuauDirectory "$PWD/luau" -BuildDirectory build-ci
+
+  matrix:
+    runs-on: windows-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch Luau history
+        run: git clone --filter=blob:none https://github.com/luau-lang/luau.git luau
+      - name: Select tags
+        id: tags
+        shell: powershell
+        run: |
+          $Tags = if ('${{ github.event_name }}' -eq 'schedule') { 'all' } elseif ('${{ inputs.tags }}') { '${{ inputs.tags }}' } else { 'tier1' }
+          "tags=$Tags" >> $env:GITHUB_OUTPUT
+      - name: Cache compilers
+        uses: actions/cache@v4
+        with:
+          path: artifacts/matrix/bin
+          key: luauc-${{ hashFiles('dev/luau-versions.json', 'dev/tools/LuauCompile.cpp', 'dev/tools/BuildMatrix.ps1') }}
+      - name: Build Luau compilers
+        shell: powershell
+        run: ./dev/tools/BuildMatrix.ps1 -Tags ${{ steps.tags.outputs.tags }} -Jobs 4
+      - name: Build parity driver
+        shell: powershell
+        run: ./build.ps1 -LuauDirectory "$PWD/luau" -BuildDirectory build-main
+      - name: Parity gate
+        shell: powershell
+        run: ./dev/tools/RunParity.ps1 -Tags ${{ steps.tags.outputs.tags }} -Jobs 4 -OutDir artifacts/parity/ci
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-${{ steps.tags.outputs.tags }}
+          path: |
+            artifacts/matrix/*.csv
+            artifacts/matrix/logs
+            artifacts/parity/ci/results.csv
+            artifacts/parity/ci/**/summary.json
+            artifacts/parity/ci/**/failures.tsv

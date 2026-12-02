@@ -70,6 +70,16 @@ bool NativeGenericLoop(const Prototype &P, const ControlFlow &Flow, unsigned Hea
     }
     return true;
 }
+// Generic-for state and control default to nil, so spelling trailing nil
+// arguments adds noise without changing behavior. Generalized iteration in
+// Luau commonly has both omitted.
+std::string GenericForSources(const std::vector<std::string> &Sources)
+{
+    auto Count = Sources.size();
+    while (Count > 1 && Sources[Count - 1] == "nil")
+        --Count;
+    return Join(std::vector<std::string>(Sources.begin(), Sources.begin() + std::ptrdiff_t(Count)));
+}
 } // namespace
 
 unsigned Function::JumpDestination(unsigned Pc) const
@@ -532,7 +542,7 @@ std::vector<Statement> Function::Region(unsigned Start, unsigned End, int BreakT
                 Vars.push_back(Token(Var));
                 Loop.Left.push_back(Var);
             }
-            Loop.Text = Join(Vars) + " in " + Read(I.A, I.Pc) + ", " + Read(I.A + 1, I.Pc) + ", " + Read(I.A + 2, I.Pc);
+            Loop.Text = Join(Vars) + " in " + GenericForSources({Read(I.A, I.Pc), Read(I.A + 1, I.Pc), Read(I.A + 2, I.Pc)});
             int BreakPc = Continuation == Finish + 1
                               ? int(Tail.Next)
                               : int(Continuation == P.Instructions.size() ? P.Code.size() : P.Instructions[Continuation].Pc);
@@ -1000,7 +1010,7 @@ std::vector<Statement> Function::StateMachine(std::string_view Reason)
                         Vars.push_back(Token(S));
                         For.Body.push_back({Kind::Raw, {}, R(I.A + 3 + J) + " = " + Token(S)});
                     }
-                    For.Text = Join(Vars) + " in " + R(I.A) + ", " + R(I.A + 1) + ", " + R(I.A + 2);
+                    For.Text = Join(Vars) + " in " + GenericForSources({R(I.A), R(I.A + 1), R(I.A + 2)});
                     For.Body.push_back({Kind::Raw, {}, Token(PcSymbol) + " = " + std::to_string(I.Next)});
                     Statement Body{Kind::While,
                                    {},

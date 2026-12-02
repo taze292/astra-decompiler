@@ -40,6 +40,8 @@ int main(int Argc, char **Argv)
                              "  --disassemble                Print bytecode instructions\n"
                              "  --state-machine              Opt into forced diagnostic state-machine output\n"
                              "  --indent N                   Spaces per indentation level (1..16)\n"
+                             "  --no-metadata                Omit header, all comments, and locators (parity output)\n"
+                             "  --parity                     Recompilable output for byte parity (implies --no-metadata)\n"
                              "  --no-header                  Omit generator header\n"
                              "  --no-lines                   Omit function line comments\n"
                              "  --no-filtergc                Omit inline function lookup expressions\n"
@@ -96,6 +98,8 @@ int main(int Argc, char **Argv)
                 if (Error != std::errc{} || End != Text.data() + Text.size() || Jobs > 32)
                     throw Astra::Error("Jobs must be 0..32");
             }
+            else if (Arg == "--parity")
+                Astra::ApplyOption(Settings, "parity", "true");
             else if (Arg == "--disassemble")
                 Assembly = true;
             else if (Arg == "--serve")
@@ -133,7 +137,8 @@ int main(int Argc, char **Argv)
                                                             "infer-members",    "infer-calls",
                                                             "compact-upvalues", "upvalue-indexes",
                                                             "group-spacing",    "compact-arrays",
-                                                            "use-tabs",         "space-inside-table-braces"};
+                                                            "use-tabs",         "space-inside-table-braces",
+                                                            "metadata",         "legacy-class-opcodes", "preserve-registers"};
                 auto Key = Arg.substr(5);
                 if (!Flags.count(Key))
                     throw Astra::Error("Unknown flag " + Arg);

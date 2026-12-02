@@ -220,7 +220,7 @@ return answer, text, count, x, y, recurse(5), string.upper("literal"), callbacks
             Check(Astra::Decompile(Function, O).Source.find("arg1") != std::string::npos, "Anonymous argument prefix ignored");
         }
         auto Bytes = Luau::compile(
-            "local user_value = 9; local function mixedCaseFunction() return user_value end; return mixedCaseFunction", Debug);
+            "local user_value = select(1, 9); local function mixedCaseFunction() return user_value end; return mixedCaseFunction", Debug);
         Astra::Options S;
         S.Casing = Astra::VariableCase::Preserve;
         Check(Astra::Decompile(Bytes, S).Source.find("user_value") != std::string::npos, "Preserve casing lost debug spelling");
