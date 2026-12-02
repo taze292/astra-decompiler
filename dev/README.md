@@ -63,7 +63,7 @@ Do not use diagnostic fallback to hide a failed regression case. A generated fil
 ./dev/tools/PackageRelease.ps1
 ```
 
-This writes the Windows ZIP, standalone executable, bridge, and SHA-256 checksums under `artifacts/releases/`. When packaging a new version, pass `-Version` matching `CMakeLists.txt`. The package includes the matching bridge. The optional online loader is [`tools/LoadDecompiler.luau`](../tools/LoadDecompiler.luau).
+This builds `astra.exe` with a static C++ runtime and writes `artifacts/releases/v<version>/Astra-v<version>.zip`. The ZIP holds `astra.exe`, `Start.bat`, and the bridge minified by [MinifyLuau.py](tools/MinifyLuau.py). The version comes from `CMakeLists.txt`. Pass `-Python` if `python` is not on `PATH`. The optional online loader is [`tools/LoadDecompiler.luau`](../tools/LoadDecompiler.luau).
 
 ## Live checks and documentation
 
