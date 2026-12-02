@@ -59,7 +59,7 @@ Boolean flags accept `true` or `false`; `--no-key` disables an option. Enum valu
 | `optimization-passes` | `OptimizationPasses` | 5 | Maximum 0–8 simplification passes; stop earlier on convergence; 0 retains noisier lowering |
 | `state-machine` | `ForceStateMachine` | false | Force explicit program-counter control flow for diagnostics; requires AllowFallback=true |
 | `fallback` | `AllowFallback` | false | Opt in to state-machine output when structuring cannot safely finish |
-| `parity` | (group) | false | Byte-parity output: `metadata=false`, `compact-arrays=false`, debug naming with preserved casing, no fallback, and `preserve-registers=true` |
+| `parity` | (preset) | false | Byte-parity output: `metadata=false`, `compact-arrays=false`, debug naming with preserved casing, no fallback, and `preserve-registers=true`. Later options still apply; `false` only clears `preserve-registers` |
 | `preserve-registers` | `PreserveRegisters` | false | Keep values the compiler held in locals as locals, rebuild `local a, b = ...` groups and `x, y = y, x` assignments from debug ranges, and keep `function name()` for global closures |
 | `legacy-class-opcodes` | `LegacyClassOpcodes` | false | Read opcode 89 as `NEWCLASS` (version-100 bytecode from Luau 0.732–0.734) instead of `FASTPCALL` |
 

@@ -57,6 +57,13 @@ class GapList
     std::size_t Start, End;
     void Move(std::size_t Index)
     {
+        // An empty gap moves for free. Shifting elements would self-move-assign
+        // each one, which libc++ (WebAssembly, macOS, Linux clang) leaves empty.
+        if (Start == End)
+        {
+            Start = End = Index;
+            return;
+        }
         while (Start > Index)
             Items[--End] = std::move(Items[--Start]);
         while (Start < Index)
@@ -987,7 +994,7 @@ bool Function::Optimize(std::vector<Statement> &Nodes)
 //    order, into the target register or, when a later value still reads that
 //    target, into a temporary; the temporaries then move into their targets:
 //    `T = y; y = x; x = T` -> `x, y = y, x`.
-void Function::GroupAssignments(std::vector<Statement> &Nodes)
+void Function::GroupAssignments(std::vector<Statement> &Root)
 {
     std::function<bool(const Statement &, unsigned)> Mentions = [&](const Statement &S, unsigned U)
     {
@@ -996,6 +1003,7 @@ void Function::GroupAssignments(std::vector<Statement> &Nodes)
         return std::any_of(S.Body.begin(), S.Body.end(), [&](const Statement &C) { return Mentions(C, U); }) ||
                std::any_of(S.Else.begin(), S.Else.end(), [&](const Statement &C) { return Mentions(C, U); });
     };
+    auto Reads = [&](const std::string &Text, unsigned U) { return Text.find(Token(U)) != std::string::npos; };
     auto Single = [&](const Statement &S)
     {
         return S.Type == Kind::Assign && S.Left.size() == 1 && !S.Constructor && !S.ListItem && !S.Text.starts_with("function(") &&
@@ -1006,96 +1014,120 @@ void Function::GroupAssignments(std::vector<Statement> &Nodes)
         auto Found = DebugStarts.find(U);
         return Found == DebugStarts.end() ? std::optional<unsigned>{} : std::optional<unsigned>{Found->second};
     };
-    for (auto &S : Nodes)
-    {
-        GroupAssignments(S.Body);
-        GroupAssignments(S.Else);
-    }
+    // Symbols assigned earlier in program order (one walk over the whole
+    // function, so a write inside a nested block is never taken for a declaration).
     std::set<unsigned> Seen;
-    for (std::size_t N = 0; N < Nodes.size(); ++N)
+    std::function<void(std::vector<Statement> &)> Walk = [&](std::vector<Statement> &Nodes)
     {
-        auto &First = Nodes[N];
-        if (!Single(First))
-            continue;
-        // (1) One declaration group: every member is first defined here.
-        if (auto Pc = Start(First.Left[0]); Pc && !Seen.count(First.Left[0]))
+        for (std::size_t N = 0; N < Nodes.size(); ++N)
         {
-            std::size_t J = N + 1;
-            while (J < Nodes.size() && Single(Nodes[J]) && Start(Nodes[J].Left[0]) == Pc && !Seen.count(Nodes[J].Left[0]))
-                ++J;
-            if (J > N + 1)
+            auto Visit = [&]
             {
-                std::string Values = First.Text;
-                for (std::size_t K = N + 1; K < J; ++K)
+                for (auto U : Nodes[N].Left)
+                    Seen.insert(U);
+                Walk(Nodes[N].Body);
+                Walk(Nodes[N].Else);
+            };
+            auto &First = Nodes[N];
+            if (!Single(First))
+            {
+                Visit();
+                continue;
+            }
+            // (1) One declaration group: every member is first defined here, and
+            // no value reads an earlier member (so one statement keeps the meaning).
+            if (auto Pc = Start(First.Left[0]); Pc && !Seen.count(First.Left[0]))
+            {
+                std::vector<unsigned> Members{First.Left[0]};
+                std::size_t J = N + 1;
+                for (; J < Nodes.size() && Single(Nodes[J]) && Start(Nodes[J].Left[0]) == Pc && !Seen.count(Nodes[J].Left[0]); ++J)
                 {
-                    First.Left.push_back(Nodes[K].Left[0]);
-                    Values += ", " + Nodes[K].Text;
+                    auto U = Nodes[J].Left[0];
+                    if (std::find(Members.begin(), Members.end(), U) != Members.end() ||
+                        std::any_of(Members.begin(), Members.end(), [&](unsigned M) { return Reads(Nodes[J].Text, M); }))
+                        break;
+                    Members.push_back(U);
                 }
-                First.Text = Values;
-                First.Pure = false;
-                Nodes.erase(Nodes.begin() + std::ptrdiff_t(N + 1), Nodes.begin() + std::ptrdiff_t(J));
+                if (J > N + 1)
+                {
+                    std::string Values = First.Text;
+                    for (std::size_t K = N + 1; K < J; ++K)
+                        Values += ", " + Nodes[K].Text;
+                    First.Left = Members;
+                    First.Text = Values;
+                    First.Pure = false;
+                    Nodes.erase(Nodes.begin() + std::ptrdiff_t(N + 1), Nodes.begin() + std::ptrdiff_t(J));
+                }
+                Visit();
+                continue;
             }
-            for (auto U : First.Left)
-                Seen.insert(U);
-            continue;
-        }
-        for (auto U : First.Left)
-            Seen.insert(U);
-        // (2) Conflict temporaries: only at D2, where a temporary is a value
-        // without a debug local and every target is an already declared local.
-        const auto &Symbol = E.Symbols[First.Left[0]];
-        if (P.Locals.empty() || Symbol.Debug || Symbol.Captured || Start(First.Left[0]))
-            continue;
-        std::vector<std::size_t> Prefix{N};
-        std::vector<unsigned> Temps{First.Left[0]};
-        std::size_t J = N + 1;
-        for (; J < Nodes.size() && Single(Nodes[J]); ++J)
-        {
-            auto U = Nodes[J].Left[0];
-            if (Nodes[J].Text == Token(Temps.front()))
-                break;
-            if (Start(U) && Seen.count(U))
-                Prefix.push_back(J);
-            else if (!E.Symbols[U].Debug && !E.Symbols[U].Captured && !Start(U))
+            // (2) Conflict temporaries: only at D2, where a temporary is a value
+            // without a debug local and every target is an already declared local.
+            const auto &Symbol = E.Symbols[First.Left[0]];
+            if (P.Locals.empty() || Symbol.Debug || Symbol.Captured || Start(First.Left[0]))
             {
-                Prefix.push_back(J);
-                Temps.push_back(U);
+                Visit();
+                continue;
             }
-            else
-                break;
+            std::vector<std::size_t> Prefix{N};
+            std::vector<unsigned> Temps{First.Left[0]}, Direct;
+            std::size_t J = N + 1;
+            for (; J < Nodes.size() && Single(Nodes[J]); ++J)
+            {
+                auto U = Nodes[J].Left[0];
+                if (Nodes[J].Text == Token(Temps.front()))
+                    break;
+                // A value that reads a target written earlier in the group would
+                // see the old value after merging; the compiler never emits that.
+                if (std::any_of(Direct.begin(), Direct.end(), [&](unsigned D) { return Reads(Nodes[J].Text, D); }))
+                    break;
+                if (Start(U) && Seen.count(U) && std::find(Direct.begin(), Direct.end(), U) == Direct.end())
+                {
+                    Prefix.push_back(J);
+                    Direct.push_back(U);
+                }
+                else if (!E.Symbols[U].Debug && !E.Symbols[U].Captured && !Start(U))
+                {
+                    Prefix.push_back(J);
+                    Temps.push_back(U);
+                }
+                else
+                    break;
+            }
+            // Moves follow in the order of their temporaries.
+            std::map<unsigned, unsigned> Target;
+            std::size_t M = J;
+            for (auto T : Temps)
+            {
+                if (M >= Nodes.size() || !Single(Nodes[M]) || Nodes[M].Text != Token(T) || !Start(Nodes[M].Left[0]) ||
+                    !Seen.count(Nodes[M].Left[0]) || std::find(Direct.begin(), Direct.end(), Nodes[M].Left[0]) != Direct.end())
+                    break;
+                Target[T] = Nodes[M++].Left[0];
+            }
+            bool Valid = Target.size() == Temps.size() && Prefix.size() >= 2;
+            // Each temporary is used exactly twice: its definition and its move.
+            for (auto T : Temps)
+                Valid = Valid && std::count_if(Nodes.begin() + std::ptrdiff_t(N), Nodes.end(), [&](const Statement &S) { return Mentions(S, T); }) == 2;
+            if (Valid)
+            {
+                Statement Merged = First;
+                Merged.Left.clear();
+                Merged.Pure = false;
+                std::string Values;
+                for (auto K : Prefix)
+                {
+                    auto U = Nodes[K].Left[0];
+                    Merged.Left.push_back(Target.count(U) ? Target[U] : U);
+                    Values += (Values.empty() ? "" : ", ") + Nodes[K].Text;
+                }
+                Merged.Text = Values;
+                Nodes[N] = std::move(Merged);
+                Nodes.erase(Nodes.begin() + std::ptrdiff_t(N + 1), Nodes.begin() + std::ptrdiff_t(M));
+            }
+            Visit();
         }
-        // Moves follow in the order of their temporaries.
-        std::map<unsigned, unsigned> Target;
-        std::size_t M = J;
-        for (auto T : Temps)
-        {
-            if (M >= Nodes.size() || !Single(Nodes[M]) || Nodes[M].Text != Token(T) || !Start(Nodes[M].Left[0]) ||
-                !Seen.count(Nodes[M].Left[0]))
-                break;
-            Target[T] = Nodes[M++].Left[0];
-        }
-        if (Target.size() != Temps.size() || Prefix.size() < 2)
-            continue;
-        bool Escapes = false;
-        // Each temporary is used exactly twice: its definition and its move.
-        for (auto T : Temps)
-            Escapes = Escapes || std::count_if(Nodes.begin() + std::ptrdiff_t(N), Nodes.end(), [&](const Statement &S) { return Mentions(S, T); }) != 2;
-        if (Escapes)
-            continue;
-        Statement Merged = First;
-        Merged.Left.clear();
-        Merged.Pure = false;
-        std::string Values;
-        for (auto K : Prefix)
-        {
-            auto U = Nodes[K].Left[0];
-            Merged.Left.push_back(Target.count(U) ? Target[U] : U);
-            Values += (Values.empty() ? "" : ", ") + Nodes[K].Text;
-        }
-        Merged.Text = Values;
-        Nodes[N] = std::move(Merged);
-        Nodes.erase(Nodes.begin() + std::ptrdiff_t(N + 1), Nodes.begin() + std::ptrdiff_t(M));
-    }
+    };
+    Walk(Root);
 }
 
 } // namespace Astra::Detail
