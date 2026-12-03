@@ -9,8 +9,8 @@ A fast C++20 decompiler for Luau bytecode. Use Astra through a local Roblox brid
 ## Set up
 
 1. Download the **Windows x64 ZIP** from the [latest release](https://github.com/taze292/astra-decompiler/releases/latest) and extract it.
-2. Run `Start.bat` and leave the server open.
-3. Execute the included `Decompile.luau` in your Roblox executor.
+2. Run `Start.bat` and leave the server open. Minimize it to keep it in the notification area.
+3. Execute the included `Decompile.luau` in your Roblox executor. To skip steps 2 and 3 in future, run `Tools.bat` to install the bridge into your executor's autoexec folder and start Astra at sign-in.
 4. Call `decompile`:
 
 ```luau

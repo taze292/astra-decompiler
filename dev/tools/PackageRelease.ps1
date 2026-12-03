@@ -1,4 +1,4 @@
-# Builds the Windows release: astra.exe, Start.bat, and the minified bridge, zipped.
+# Builds the Windows release: astra.exe, Start.bat, Tools.bat with AstraTools.ps1, and the minified bridge, zipped.
 param([string]$Version = '', [string]$Python = 'python')
 $ErrorActionPreference = 'Stop'
 $Project = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -23,6 +23,8 @@ Copy-Item -LiteralPath (Join-Path $Build 'Release/astra.exe') -Destination $Pack
 & $Python -I (Join-Path $PSScriptRoot 'MinifyLuau.py') (Join-Path $Project 'tools/Decompile.luau') -o (Join-Path $Package 'Decompile.luau')
 if ($LASTEXITCODE) { throw 'Minifying the bridge failed.' }
 [IO.File]::WriteAllText((Join-Path $Package 'Start.bat'), "@echo off`r`n`"%~dp0astra.exe`" --serve`r`npause`r`n")
+Copy-Item -LiteralPath (Join-Path $Project 'tools/AstraTools.ps1') -Destination $Package
+[IO.File]::WriteAllText((Join-Path $Package 'Tools.bat'), "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0AstraTools.ps1`"`r`n")
 
 $Archive = Join-Path $Output "Astra-v$Version.zip"
 Compress-Archive -Path (Join-Path $Package '*') -DestinationPath $Archive -Force

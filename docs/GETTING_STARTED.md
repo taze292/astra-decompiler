@@ -8,7 +8,15 @@ Use the prebuilt Windows x64 release. No compiler or build tools are needed.
 2. Under **Assets**, download the **Windows x64 ZIP**.
 3. Extract the whole ZIP into a folder.
 
-The ZIP contains `astra.exe`, `Start.bat`, and the matching `Decompile.luau`. GitHub's source-code ZIP does not contain the built executable.
+The ZIP contains `astra.exe`, `Start.bat`, `Tools.bat` (with `AstraTools.ps1`), and the matching `Decompile.luau`. GitHub's source-code ZIP does not contain the built executable.
+
+## Optional: run Tools.bat
+
+`Tools.bat` offers three choices:
+
+1. **Install into autoexec folders.** Searches AppData for executor folders named like `autoexec` or `AutoExecute`, lists them, and copies the bridge into the ones you pick as `AstraDecompile.luau`. The bridge then loads whenever the executor attaches.
+2. **Start Astra at sign-in.** Adds an `Astra` shortcut to your Startup folder that starts the server minimized in the notification area. Any earlier Astra startup entry is replaced. If you move the folder, run this again.
+3. **Exit.**
 
 ## Start the local server
 
