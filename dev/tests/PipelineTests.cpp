@@ -75,6 +75,50 @@ int main()
         RunAstraOutputCases(Check, Execute);
         RunTerminalLoopCases(Check);
         RunUpvalueBlockCases(Check, Execute);
+        {
+            // A dozen reassigned locals copied between registers at each level of
+            // a deep if-nest. Every copy and conditional update becomes a phi, and
+            // rendering each as a fresh local exceeded Luau's 200-local limit.
+            const unsigned Width = 12, Depth = 40;
+            auto Name = [](unsigned I) { return "v" + std::to_string(I % Width + 1); };
+            std::string Names, Rotated, Initial, Sum;
+            for (unsigned I = 0; I < Width; ++I)
+            {
+                auto Separator = I ? ", " : "";
+                Names += Separator + Name(I);
+                Rotated += Separator + Name(I + 1);
+                Initial += Separator + std::string("seed + ") + std::to_string(I + 1);
+                Sum += (I ? " + " : "") + Name(I);
+            }
+            std::string Source = "local function step(x) return x % 7 ~= 3 end\nlocal out = {}\nlocal function run(seed)\nlocal " + Names +
+                                 " = " + Initial + "\n";
+            for (unsigned D = 0; D < Depth; ++D)
+                Source += Names + " = " + Rotated + "\nif step(" + Name(0) + ") then " + Name(2) + " = " + Name(2) + " + " + std::to_string(D) +
+                          " end\nif step(" + Name(1) + " + " + std::to_string(D) + ") then\n";
+            Source += "out[#out + 1] = " + Sum + "\n";
+            for (unsigned D = 0; D < Depth; ++D)
+                Source += "end\n";
+            Source += "end\nfor seed = 1, 60 do run(seed) end\nlocal total = 0\n"
+                      "for i, x in out do total = (total * 31 + x + i) % 1000000007 end\nreturn total, #out";
+            for (int Level : {1, 2})
+            {
+                Luau::CompileOptions C;
+                C.optimizationLevel = Level;
+                auto Input = Luau::compile(Source, C);
+                auto Output = Astra::Decompile(Input).Source;
+                Check(Execute(Luau::compile(Output)) == Execute(Input), "Deep phi chain changed behavior or exceeded the local limit");
+            }
+            // Copies opening both arms move above the test, except where the
+            // test can change the source: here a call updates a captured local.
+            for (auto Fixture : {"local b, c = select(2, 1, 2, 3); local a, d; if select('#', b) > 1 then a = b; d = c; c = 1 else a = b; d = "
+                                 "c; c = 2 end; return a, c, d",
+                                 "local n = select(1, 1); local function bump() n += 1; return n > 5 end; local a; if bump() then a = n; "
+                                 "n = 0 else a = n; n = 3 end; return a, n"})
+            {
+                auto Input = Luau::compile(Fixture);
+                Check(Execute(Luau::compile(Astra::Decompile(Input).Source)) == Execute(Input), std::string("Branch copy hoist: ") + Fixture);
+            }
+        }
         const char *Source = R"(
 local HTTPServer = 3
 local user_value = 5

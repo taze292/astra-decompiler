@@ -242,6 +242,40 @@ bool Function::Optimize(std::vector<Statement> &Nodes)
                 List.insert(List.begin() + std::ptrdiff_t(N + 1), Tail.begin(), Tail.end());
             }
         }
+        // Both arms often open with the same parallel phi copies. Hoist plain
+        // copies of locals and literals above the test: evaluating them cannot
+        // fail or have effects, and the test cannot observe the order unless it
+        // reads a destination or the source is a reference cell. Once hoisted,
+        // each destination is written once and copy propagation can remove it.
+        auto PlainCopy = [&](const Statement &S, const std::string &Condition)
+        {
+            if (S.Type != Kind::Assign || S.Left.size() != 1 || !S.Lifetime.empty() || S.Constructor)
+                return false;
+            const auto &Target = E.Symbols[S.Left[0]];
+            if (Target.Cell || Target.ReferenceAlias || Condition.find(Token(S.Left[0])) != std::string::npos)
+                return false;
+            if (Literal(S.Text))
+                return true;
+            auto From = Tokens(S.Text);
+            return From.size() == 1 && S.Text == Token(From.front()) && !E.Symbols[From.front()].Cell && !E.Symbols[From.front()].ReferenceAlias;
+        };
+        for (std::size_t N = 0; N < List.size(); ++N)
+        {
+            auto &S = List[N];
+            if (S.Type != Kind::If || S.Body.empty() || S.Else.empty())
+                continue;
+            std::size_t Count = 0;
+            while (Count < S.Body.size() && Count < S.Else.size() && Equal(S.Body[Count], S.Else[Count]) && PlainCopy(S.Body[Count], S.Text))
+                ++Count;
+            if (!Count)
+                continue;
+            std::vector<Statement> Head(std::make_move_iterator(S.Body.begin()), std::make_move_iterator(S.Body.begin() + std::ptrdiff_t(Count)));
+            S.Body.erase(S.Body.begin(), S.Body.begin() + std::ptrdiff_t(Count));
+            S.Else.erase(S.Else.begin(), S.Else.begin() + std::ptrdiff_t(Count));
+            Changed = true;
+            List.insert(List.begin() + std::ptrdiff_t(N), std::make_move_iterator(Head.begin()), std::make_move_iterator(Head.end()));
+            N += Count;
+        }
         for (std::size_t N = 0; N < List.size(); ++N)
         {
             auto &S = List[N];
@@ -320,13 +354,36 @@ bool Function::Optimize(std::vector<Statement> &Nodes)
         }
         return Longest;
     };
+    // Writes made by the statements that precede a list in its enclosing
+    // lists, nested writes included. A nested list runs only after them, and
+    // so does every later statement of that list, until control leaves it.
+    std::unordered_map<unsigned, unsigned> Enclosing;
+    std::function<void(const Statement &, const std::function<void(unsigned)> &)> Writes = [&](const auto &S, const auto &Visit)
+    {
+        for (auto U : S.Left)
+            Visit(U);
+        for (const auto &Child : S.Body)
+            Writes(Child, Visit);
+        for (const auto &Child : S.Else)
+            Writes(Child, Visit);
+    };
     std::function<void(std::vector<Statement> &)> Apply = [&](std::vector<Statement> &Source)
     {
+        std::vector<unsigned> Assigned;
         for (auto &S : Source)
         {
             Apply(S.Body);
             Apply(S.Else);
+            Writes(S,
+                   [&](unsigned U)
+                   {
+                       ++Enclosing[U];
+                       Assigned.push_back(U);
+                   });
         }
+        // This list's own statements are counted in order below.
+        for (auto U : Assigned)
+            --Enclosing[U];
         GapList Nodes(Source);
         for (std::size_t N = 0; N < Nodes.size();)
         {
@@ -351,6 +408,20 @@ bool Function::Optimize(std::vector<Statement> &Nodes)
                     bool Initialized = (Source.Parameter && SourceWrites == 0) ||
                                        (LoopVariables.count(From.front()) && SourceWrites == 1) ||
                                        (Source.Owner != Id && SourceWrites == 0);
+                    // A source whose every write precedes the copy holds its value
+                    // through the copy's lifetime, which ends with this list. Generated
+                    // code keeps phi copies of such values at every nesting level, and
+                    // without this they accumulate as distinct locals. A captured copy
+                    // is a fresh identity per execution of this list, which a source
+                    // declared outside a loop is not.
+                    if (!Initialized && SourceWrites && Source.Owner == Id && !Copy.Captured && !Source.Captured)
+                    {
+                        auto It = Enclosing.find(From.front());
+                        unsigned Preceding = It == Enclosing.end() ? 0 : It->second;
+                        for (std::size_t J = 0; J < N && Preceding < SourceWrites; ++J)
+                            Writes(Nodes[J], [&](unsigned U) { Preceding += U == From.front(); });
+                        Initialized = Preceding == SourceWrites;
+                    }
                     if (SourceWrites == 1)
                         for (std::size_t J = 0; J < N; ++J)
                             Initialized |= std::find(Nodes[J].Left.begin(), Nodes[J].Left.end(), From.front()) != Nodes[J].Left.end();
