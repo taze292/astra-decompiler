@@ -230,7 +230,15 @@ std::string Function::Render(const std::vector<Statement> &Nodes, unsigned Inden
                 auto Header = S.Text;
                 auto Generic = Header.find(" in "), Numeric = Header.find(" = ");
                 if (Generic != std::string::npos && (Numeric == std::string::npos || Generic < Numeric))
-                    Header = Header.substr(0, Generic + 4) + SimplifyList(Header.substr(Generic + 4), true);
+                {
+                    // State and control default to nil, so `in t, nil, nil` is `in t`. Keep a
+                    // nil that truncates a preceding call or `...` to one value.
+                    auto Sources = SplitLogical(SimplifyList(Header.substr(Generic + 4), true), ", ");
+                    while (Sources.size() > 1 && Sources.back() == "nil" && !Sources[Sources.size() - 2].ends_with(')') &&
+                           Sources[Sources.size() - 2] != "...")
+                        Sources.pop_back();
+                    Header = Header.substr(0, Generic + 4) + Join(Sources);
+                }
                 else if (Numeric != std::string::npos)
                 {
                     // A step of exactly 1 is the default.

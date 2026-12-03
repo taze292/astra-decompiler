@@ -1,0 +1,29 @@
+// Configured by CMake into the build directory; edit Astra.rc.in, not the copy.
+#include <winver.h>
+#include "@ASTRA_RESOURCE_DIR@/Resources.h"
+
+ASTRA_ICON ICON "@ASTRA_RESOURCE_DIR@/astra.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Astra Luau decompiler"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "InternalName", "astra"
+            VALUE "OriginalFilename", "astra.exe"
+            VALUE "ProductName", "Astra"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

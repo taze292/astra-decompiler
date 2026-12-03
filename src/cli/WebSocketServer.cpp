@@ -572,7 +572,7 @@ void Session(const std::shared_ptr<SessionState> &State, const Options &Settings
 }
 } // namespace
 
-int ServeWebSocket(unsigned Port, const Options &Settings)
+int ServeWebSocket(unsigned Port, const Options &Settings, std::string_view Notice)
 {
     if (!Port || Port > 65535)
         throw Error("Port must be between 1 and 65535");
@@ -600,8 +600,10 @@ int ServeWebSocket(unsigned Port, const Options &Settings)
     if (listen(Listener.Value, 8) == SOCKET_ERROR)
         throw Error("Cannot listen on socket");
     std::cout << "Astra listening at ws://127.0.0.1:" << Port
-              << "/decompile\nRun tools/Decompile.luau in your executor. Ctrl+C stops the server.\n"
-              << std::flush;
+              << "/decompile\nRun tools/Decompile.luau in your executor. Ctrl+C stops the server.\n";
+    if (!Notice.empty())
+        std::cout << Notice << '\n';
+    std::cout << std::flush;
     static std::atomic<unsigned> Clients = 0;
     // Retained with the detached sessions until the process exits.
     auto Scheduler = std::make_shared<Jobs>();
@@ -666,7 +668,7 @@ int ServeWebSocket(unsigned Port, const Options &Settings)
 #else
 namespace Astra
 {
-int ServeWebSocket(unsigned, const Options &)
+int ServeWebSocket(unsigned, const Options &, std::string_view)
 {
     throw Error("WebSocket server mode currently requires Windows");
 }

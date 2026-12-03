@@ -20,6 +20,8 @@ Run `Start.bat` and leave its window open. To start it manually from the extract
 
 The default address is `ws://127.0.0.1:8877/decompile`. The server accepts local connections only.
 
+While the server runs, Astra shows an icon in the notification area. Minimize the server window to hide it there, click the icon to show it again, or right-click the icon and choose **Quit Astra**. This works in the classic console window; under Windows Terminal the icon still appears, but the window cannot be hidden. Pass `--no-tray` to turn the icon off.
+
 ## Install the bridge
 
 Your executor needs `getscriptbytecode` and `WebSocket.connect` or `websocket.connect`.

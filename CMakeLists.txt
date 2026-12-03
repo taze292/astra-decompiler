@@ -54,10 +54,16 @@ target_link_libraries(AstraDecompiler PRIVATE Threads::Threads)
 add_executable(astra
     src/cli/Main.cpp
     src/cli/WebSocketServer.cpp
-    src/cli/BatchFiles.cpp)
+    src/cli/BatchFiles.cpp
+    src/cli/Tray.cpp)
 target_link_libraries(astra PRIVATE AstraDecompiler)
+target_compile_definitions(astra PRIVATE ASTRA_VERSION="${PROJECT_VERSION}")
 if(WIN32)
-    target_link_libraries(astra PRIVATE ws2_32 bcrypt)
+    # Icon (regenerate with dev/tools/MakeIcon.ps1) and Explorer version details.
+    set(ASTRA_RESOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/cli/resources")
+    configure_file("${ASTRA_RESOURCE_DIR}/Astra.rc.in" "${CMAKE_CURRENT_BINARY_DIR}/Astra.rc" @ONLY)
+    target_sources(astra PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Astra.rc")
+    target_link_libraries(astra PRIVATE ws2_32 bcrypt user32 shell32)
 endif()
 
 include(cmake/DeveloperTools.cmake)

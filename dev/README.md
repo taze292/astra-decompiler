@@ -65,6 +65,8 @@ Do not use diagnostic fallback to hide a failed regression case. A generated fil
 
 This builds `astra.exe` with a static C++ runtime and writes `artifacts/releases/v<version>/Astra-v<version>.zip`. The ZIP holds `astra.exe`, `Start.bat`, and the bridge minified by [MinifyLuau.py](tools/MinifyLuau.py). The version comes from `CMakeLists.txt`. Pass `-Python` if `python` is not on `PATH`. The optional online loader is [`tools/LoadDecompiler.luau`](../tools/LoadDecompiler.luau).
 
+The executable's icon and version details come from [`src/cli/resources`](../src/cli/resources). The version is taken from `CMakeLists.txt`. If the logo in `site/assets/astra.svg` changes, regenerate `astra.ico` with `./dev/tools/MakeIcon.ps1`.
+
 ## Live checks and documentation
 
 After starting the local server and installing the public bridge, [AuditControlFlow.luau](tools/AuditControlFlow.luau) compiles generated output without executing the target modules. [TestCameraModule.luau](tools/TestCameraModule.luau) exercises output variants. [PrepareRobloxTest.ps1](tools/PrepareRobloxTest.ps1) generates the controlled Roblox fixture harness.
