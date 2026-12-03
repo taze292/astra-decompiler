@@ -19,11 +19,13 @@ namespace
 constexpr const char *HelpText =
     "Astra Luau decompiler " ASTRA_VERSION "\n"
     "Usage: astra INPUT.luac [-o OUTPUT.luau] [options]\n"
-    "       astra --serve [--port N] [--no-tray]\n"
+    "       astra --serve [--port N] [--no-tray] [--own-window]\n"
     "       astra --batch --output-dir DIR INPUT... [--jobs N]\n\n"
     "  --serve                      Start the local WebSocket bridge (Windows)\n"
     "  --port N                     Bridge port (default: 8877)\n"
     "  --no-tray                    Bridge: no notification-area icon or minimize-to-tray\n"
+    "  --own-window                 Bridge: if this console cannot hide to the tray (Windows\n"
+    "                               Terminal), reopen in a classic console window that can\n"
     "  --encoding auto|plain|roblox   Decode opcode bytes (default: auto)\n"
     "  --disassemble                Print bytecode instructions\n"
     "  --state-machine              Opt into forced diagnostic state-machine output\n"
@@ -102,6 +104,9 @@ struct CommandLine
     bool Overwrite = false;
     bool Stats = false;
     bool Tray = true;
+    bool OwnWindow = false;
+    // Every argument except --own-window, for reopening in a classic console.
+    std::vector<std::string> Forwarded;
     // Mode-specific flags seen, so conflicting combinations can be reported.
     bool Disassemble = false, Serve = false, Batch = false;
 };
@@ -119,6 +124,9 @@ CommandLine Parse(int Argc, char **Argv)
 {
     CommandLine Command;
     auto &Settings = Command.Settings;
+    for (int I = 1; I < Argc; ++I)
+        if (std::string_view(Argv[I]) != "--own-window")
+            Command.Forwarded.push_back(Argv[I]);
     for (int I = 1; I < Argc; ++I)
     {
         std::string Arg = Argv[I];
@@ -152,6 +160,11 @@ CommandLine Parse(int Argc, char **Argv)
             Command.Port = ParseUnsigned(Value(), 1, 65535, "Port");
         else if (Arg == "--no-tray")
             Command.Tray = false;
+        else if (Arg == "--own-window")
+        {
+            Command.OwnWindow = true;
+            continue;
+        }
         else if (Arg == "--stats")
             Command.Stats = true;
         else if (Arg == "--no-filtergc")
@@ -206,8 +219,8 @@ CommandLine Parse(int Argc, char **Argv)
         Command.Action = Mode::Serve;
         return Command;
     }
-    if (!Command.Tray)
-        throw Astra::Error("--no-tray only applies to --serve");
+    if (!Command.Tray || Command.OwnWindow)
+        throw Astra::Error("--no-tray and --own-window only apply to --serve");
     if (Command.Inputs.empty())
         throw Astra::Error("Usage: astra INPUT.luac [-o OUTPUT.luau]; see --help");
     Command.Action = Command.Disassemble ? Mode::Disassemble : Mode::Decompile;
@@ -282,6 +295,14 @@ int main(int Argc, char **Argv)
             return Astra::DecompileFiles(Command.Inputs, Command.OutputDirectory, Command.Settings, Command.Jobs, Command.Overwrite);
         case Mode::Serve:
         {
+            // Windows Terminal windows cannot be hidden by the program inside them.
+            // Hand the server to a classic console window, which can minimize to the tray.
+            if (Command.OwnWindow && Command.Tray && !Astra::ConsoleCanHide() && !Astra::InClassicConsoleCopy() &&
+                Astra::OpenInClassicConsole(Command.Forwarded))
+            {
+                std::cout << "Astra opened in its own window, which can minimize to the notification area.\n";
+                return 0;
+            }
             std::optional<Astra::TrayIcon> Tray;
             if (Command.Tray)
                 Tray.emplace("Astra bridge - ws://127.0.0.1:" + std::to_string(Command.Port) + "/decompile");
@@ -296,6 +317,12 @@ int main(int Argc, char **Argv)
     catch (const std::exception &Error)
     {
         std::cerr << "astra: " << Error.what() << '\n';
+        // A window opened by --own-window closes with the process; keep the error readable.
+        if (Astra::InClassicConsoleCopy())
+        {
+            std::cerr << "Press Enter to close this window.";
+            std::cin.get();
+        }
         return 1;
     }
 }

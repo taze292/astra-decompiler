@@ -265,6 +265,89 @@ std::string TrayIcon::Hint() const
     return HideableConsole() ? "Minimize this window to keep Astra running in the notification area."
                              : "Astra is in the notification area; use its icon to quit.";
 }
+
+namespace
+{
+// Set in the environment of the copy started by OpenInClassicConsole, so that
+// copy never relaunches itself again.
+constexpr const wchar_t *ClassicConsoleMarker = L"ASTRA_CLASSIC_CONSOLE";
+
+// Quote one argument for CommandLineToArgvW / the C runtime.
+std::wstring QuoteArgument(const std::wstring &Argument)
+{
+    if (!Argument.empty() && Argument.find_first_of(L" \t\"") == std::wstring::npos)
+        return Argument;
+    std::wstring Quoted = L"\"";
+    std::size_t Backslashes = 0;
+    for (wchar_t C : Argument)
+    {
+        if (C == L'\\')
+            ++Backslashes;
+        else
+        {
+            Quoted.append(C == L'"' ? Backslashes * 2 + 1 : Backslashes, L'\\');
+            Backslashes = 0;
+        }
+        Quoted += C;
+    }
+    Quoted.append(Backslashes * 2, L'\\');
+    return Quoted + L"\"";
+}
+} // namespace
+
+bool ConsoleCanHide()
+{
+    return HideableConsole() != nullptr;
+}
+
+bool InClassicConsoleCopy()
+{
+    return GetEnvironmentVariableW(ClassicConsoleMarker, nullptr, 0) != 0;
+}
+
+bool OpenInClassicConsole(const std::vector<std::string> &Arguments)
+{
+    std::wstring Self(MAX_PATH, L'\0');
+    for (;;)
+    {
+        DWORD Length = GetModuleFileNameW(nullptr, Self.data(), DWORD(Self.size()));
+        if (!Length)
+            return false;
+        if (Length < Self.size())
+        {
+            Self.resize(Length);
+            break;
+        }
+        Self.resize(Self.size() * 2);
+    }
+    std::wstring System(MAX_PATH, L'\0');
+    UINT SystemLength = GetSystemDirectoryW(System.data(), UINT(System.size()));
+    if (!SystemLength || SystemLength >= System.size())
+        return false;
+    System.resize(SystemLength);
+    // Starting conhost.exe directly always opens a classic console window, even
+    // when Windows Terminal is the default terminal application.
+    std::wstring Host = System + L"\\conhost.exe";
+    std::wstring CommandLine = QuoteArgument(Host) + L" " + QuoteArgument(Self);
+    for (const auto &Argument : Arguments)
+        CommandLine += L" " + QuoteArgument(Widen(Argument));
+
+    std::wstring Directory(MAX_PATH, L'\0');
+    DWORD DirectoryLength = GetCurrentDirectoryW(DWORD(Directory.size()), Directory.data());
+    Directory.resize(DirectoryLength < Directory.size() ? DirectoryLength : 0);
+
+    SetEnvironmentVariableW(ClassicConsoleMarker, L"1");
+    STARTUPINFOW Startup{sizeof(Startup)};
+    PROCESS_INFORMATION Process{};
+    BOOL Started = CreateProcessW(Host.c_str(), CommandLine.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr,
+                                  Directory.empty() ? nullptr : Directory.c_str(), &Startup, &Process);
+    SetEnvironmentVariableW(ClassicConsoleMarker, nullptr);
+    if (!Started)
+        return false;
+    CloseHandle(Process.hThread);
+    CloseHandle(Process.hProcess);
+    return true;
+}
 } // namespace Astra
 #else
 namespace Astra
@@ -277,6 +360,18 @@ TrayIcon::~TrayIcon() = default;
 std::string TrayIcon::Hint() const
 {
     return {};
+}
+bool ConsoleCanHide()
+{
+    return false;
+}
+bool InClassicConsoleCopy()
+{
+    return false;
+}
+bool OpenInClassicConsole(const std::vector<std::string> &)
+{
+    return false;
 }
 } // namespace Astra
 #endif

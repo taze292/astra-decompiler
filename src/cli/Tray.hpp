@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace Astra
 {
@@ -24,4 +25,13 @@ class TrayIcon
     struct State;
     std::unique_ptr<State> Impl;
 };
+
+// Whether the current console window can be hidden to the tray (a classic console
+// host window). False under Windows Terminal, without a console, and off Windows.
+bool ConsoleCanHide();
+// Whether this process is the copy that OpenInClassicConsole started.
+bool InClassicConsoleCopy();
+// Starts this executable again with Arguments in a new classic console window
+// (conhost.exe), whose window can be hidden to the tray. True if it started.
+bool OpenInClassicConsole(const std::vector<std::string> &Arguments);
 } // namespace Astra

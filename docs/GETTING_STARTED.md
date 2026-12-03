@@ -28,7 +28,9 @@ Run `Start.bat` and leave its window open. To start it manually from the extract
 
 The default address is `ws://127.0.0.1:8877/decompile`. The server accepts local connections only.
 
-While the server runs, Astra shows an icon in the notification area. Minimize the server window to hide it there, click the icon to show it again, or right-click the icon and choose **Quit Astra**. This works in the classic console window; under Windows Terminal the icon still appears, but the window cannot be hidden. Pass `--no-tray` to turn the icon off.
+While the server runs, Astra shows an icon in the notification area. Minimize the server window to hide it there, click the icon to show it again, or right-click the icon and choose **Quit Astra**. Pass `--no-tray` to turn the icon off.
+
+A Windows Terminal window cannot be hidden by the program inside it. `Start.bat` therefore passes `--own-window`: if it opens in Windows Terminal, which is the default on Windows 11, Astra reopens itself in a classic console window that can hide to the tray, and the Terminal window closes. Started by hand from Windows Terminal without that option, the icon still appears, but the window stays visible.
 
 ## Install the bridge
 

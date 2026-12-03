@@ -206,7 +206,7 @@ Status describes the last completed call. Concurrent callers should use their ow
 .\astra.exe --batch --jobs 4 --output-dir output a.luac b.luac
 ```
 
-`--serve --port N` starts the Windows server, with a notification-area icon that `--no-tray` turns off (see [Getting started](GETTING_STARTED.md#start-the-local-server)). `--version` prints the version. `--disassemble` prints instructions. `--stats` writes timings, counts, analysis work, and fallback counts to stderr without changing generated source.
+`--serve --port N` starts the Windows server, with a notification-area icon that `--no-tray` turns off. `--own-window` reopens the server in a classic console window when Windows Terminal hosts it, so the window can hide to the tray (see [Getting started](GETTING_STARTED.md#start-the-local-server)). `--version` prints the version. `--disassemble` prints instructions. `--stats` writes timings, counts, analysis work, and fallback counts to stderr without changing generated source.
 
 Batch mode uses one worker by default. `--jobs 0` selects up to eight hardware threads; explicit counts are 1–32. Input/output aliases and filename collisions are rejected. Existing outputs need `--overwrite`.
 
