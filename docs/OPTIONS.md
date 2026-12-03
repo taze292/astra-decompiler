@@ -70,7 +70,7 @@ Boolean flags accept `true` or `false`; `--no-key` disables an option. Enum valu
 | `max-input-bytes` | `MaxInputBytes` | 67,108,864 | 1–268,435,456 bytes |
 | `max-output-bytes` | `MaxOutputBytes` | 67,108,864 | 1–268,435,456 bytes |
 | `max-analysis-cells` | `MaxAnalysisCells` | 16,000,000 | 1–64,000,000 instruction × register cells per function |
-| `max-analysis-work` | `MaxAnalysisWork` | 32,000,000 | 1–256,000,000 graph/dataflow/region work units per request |
+| `max-analysis-work` | `MaxAnalysisWork` | 32,000,000 | 1–256,000,000 graph/dataflow/region work units per request. Very large modules can need more: a 2 MB, 300k-instruction module used about 60,000,000 |
 | `max-nesting` | `MaxNesting` | 128 | Maximum closure depth, 1–128; root is depth 0 |
 
 Unknown keys, invalid values, and exceeded limits return errors. Missing fields keep their defaults. `ValidateOptions` checks settings created directly in C++ too.
@@ -206,7 +206,7 @@ Status describes the last completed call. Concurrent callers should use their ow
 .\astra.exe --batch --jobs 4 --output-dir output a.luac b.luac
 ```
 
-`--serve --port N` starts the Windows server. `--disassemble` prints instructions. `--stats` writes timings, counts, analysis work, and fallback counts to stderr without changing generated source.
+`--serve --port N` starts the Windows server, with a notification-area icon that `--no-tray` turns off (see [Getting started](GETTING_STARTED.md#start-the-local-server)). `--version` prints the version. `--disassemble` prints instructions. `--stats` writes timings, counts, analysis work, and fallback counts to stderr without changing generated source.
 
 Batch mode uses one worker by default. `--jobs 0` selects up to eight hardware threads; explicit counts are 1–32. Input/output aliases and filename collisions are rejected. Existing outputs need `--overwrite`.
 

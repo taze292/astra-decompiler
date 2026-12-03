@@ -303,6 +303,40 @@ return answer, text, count, x, y, recurse(5), string.upper("literal"), callbacks
                                   Results[I].Output.Diagnostics == Result.Diagnostics,
                               "Parallel result differs from serial result");
             }
+        // Readability regressions: each case must keep its behavior and spell the
+        // construct the way it was written, at every optimization level.
+        struct ReadableCase
+        {
+            const char *Name, *Source, *Expected, *Forbidden;
+        };
+        const ReadableCase ReadableCases[] = {
+            {"generalized iteration omits nil state",
+             "local function f(t) local n = 0 for _, v in t do n += v end return n end return f({1, 2, 3})", " in T do",
+             ", nil"},
+            {"generic loop keeps debug names", "local s = '' for offset, content in pairs({'a'}) do s ..= offset .. content end return s",
+             "for Offset, Content in pairs(", "= Key"},
+            {"needed nil truncates a call",
+             "local function g() return function(s, c) c = (c or 0) + 1 if c <= 2 then return c, s or 1 end return nil end, 99 end "
+             "local n = 0 for c, k in g(), nil do n += c * k end return n", nullptr, nullptr},
+            {"cached builtin takes an open call",
+             "local bor, lshift = bit32.bor, bit32.lshift local function f(a, b) return bor(a, lshift(b, 4)) end return f(1, 2)",
+             "Bor(A, Lshift(B, 4))", "table.pack"},
+        };
+        for (const auto &Case : ReadableCases)
+            for (int Level : {1, 2})
+            {
+                Luau::CompileOptions Compiler;
+                Compiler.optimizationLevel = Level;
+                Compiler.debugLevel = 2;
+                auto CaseBytes = Luau::compile(Case.Source, Compiler);
+                Astra::Options Plain;
+                Plain.IncludeHeader = Plain.IncludeLineComments = Plain.IncludeFunctionLocators = Plain.IncludeUpvalueComments = false;
+                auto Output = Astra::Decompile(CaseBytes, Plain).Source;
+                auto Where = std::string(Case.Name) + " (O" + std::to_string(Level) + ")\n" + Output;
+                Check(Execute(Luau::compile(Output)) == Execute(CaseBytes), "Changed execution result: " + Where);
+                Check(!Case.Expected || Output.find(Case.Expected) != std::string::npos, "Missing expected spelling: " + Where);
+                Check(!Case.Forbidden || Output.find(Case.Forbidden) == std::string::npos, "Unexpected spelling: " + Where);
+            }
         Check(Astra::DecompileBatch({}, {}, 4).empty(), "Empty batch failed");
         Reject([&] { Astra::DecompileBatch(Inputs, {}, 33); });
         // Deterministic byte mutations exercise validation without executing untrusted output.

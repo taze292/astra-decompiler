@@ -509,13 +509,18 @@ void Function::Simple(const Instruction &I, std::vector<Statement> &Out)
             Next = Index(Method.Next);
         }
         // Luau places a builtin's FASTCALL, and then the fallback's function
-        // import, between the final argument and the CALL that consumes it.
+        // load, between the final argument and the CALL that consumes it. The
+        // load is an import, or an upvalue for a cached builtin such as
+        // `local bor = bit32.bor`; only a copy capture is safe to read before
+        // the inner call, because nothing can reassign it.
         // Closing native captures before a return leaves the open values intact.
         unsigned Imported = P.Stack;
         while (Receiver == P.Stack && Next < P.Instructions.size() && Flow.Predecessors[Next].size() == 1)
         {
             const auto &Between = P.Instructions[Next];
-            if (Between.Op == LOP_GETIMPORT && Imported == P.Stack && Between.A < I.A)
+            bool StableLoad = Between.Op == LOP_GETIMPORT ||
+                              (Between.Op == LOP_GETUPVAL && Between.B < Upvalues.size() && !Upvalues[Between.B].Reference);
+            if (StableLoad && Imported == P.Stack && Between.A < I.A)
                 Imported = Between.A;
             else if (Between.Op == LOP_CLOSEUPVALS && Imported == P.Stack)
             {

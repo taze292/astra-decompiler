@@ -11,7 +11,8 @@ struct AnalysisBudget
     void Spend(std::size_t Amount = 1)
     {
         if (Amount > Remaining)
-            throw Error("Analysis exceeds configured work limit");
+            throw Error("Analysis exceeds the work limit (max-analysis-work); large modules may need a higher "
+                        "--max-analysis-work, up to 256000000");
         Remaining -= Amount;
     }
 };

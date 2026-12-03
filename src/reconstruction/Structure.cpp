@@ -70,16 +70,6 @@ bool NativeGenericLoop(const Prototype &P, const ControlFlow &Flow, unsigned Hea
     }
     return true;
 }
-// Generic-for state and control default to nil, so spelling trailing nil
-// arguments adds noise without changing behavior. Generalized iteration in
-// Luau commonly has both omitted.
-std::string GenericForSources(const std::vector<std::string> &Sources)
-{
-    auto Count = Sources.size();
-    while (Count > 1 && Sources[Count - 1] == "nil")
-        --Count;
-    return Join(std::vector<std::string>(Sources.begin(), Sources.begin() + std::ptrdiff_t(Count)));
-}
 } // namespace
 
 unsigned Function::JumpDestination(unsigned Pc) const
@@ -536,13 +526,25 @@ std::vector<Statement> Function::Region(unsigned Start, unsigned End, int BreakT
             bool GuardDefault;
             unsigned Continuation = LoopContinuation(Pos, Finish, Limit, Out, GuardDefault);
             std::vector<std::string> Vars;
+            // Loop variables the debug info names already are the iteration
+            // registers; binding them directly avoids `local Name = Key` copies.
+            std::vector<bool> Bound;
             for (unsigned J = 0; J < (Tail.Aux & 255); ++J)
             {
-                unsigned Var = E.New(J == 0 ? "Key" : J == 1 ? "Value" : "Item" + std::to_string(J + 1), Id, true, true);
+                unsigned Named = SymbolAt(I.A + 3 + J, I.Next, true);
+                auto &Debug = E.Symbols[Named];
+                bool Direct = Debug.Debug && !Debug.Cell && !Debug.ReferenceAlias && Named != Registers[I.A + 3 + J] &&
+                              std::find(Loop.Left.begin(), Loop.Left.end(), Named) == Loop.Left.end();
+                unsigned Var = Named;
+                if (Direct)
+                    Debug.Parameter = Debug.Keep = true;
+                else
+                    Var = E.New(J == 0 ? "Key" : J == 1 ? "Value" : "Item" + std::to_string(J + 1), Id, true, true);
+                Bound.push_back(Direct);
                 Vars.push_back(Token(Var));
                 Loop.Left.push_back(Var);
             }
-            Loop.Text = Join(Vars) + " in " + GenericForSources({Read(I.A, I.Pc), Read(I.A + 1, I.Pc), Read(I.A + 2, I.Pc)});
+            Loop.Text = Join(Vars) + " in " + Join({Read(I.A, I.Pc), Read(I.A + 1, I.Pc), Read(I.A + 2, I.Pc)});
             int BreakPc = Continuation == Finish + 1
                               ? int(Tail.Next)
                               : int(Continuation == P.Instructions.size() ? P.Code.size() : P.Instructions[Continuation].Pc);
@@ -554,7 +556,8 @@ std::vector<Statement> Function::Region(unsigned Start, unsigned End, int BreakT
             }
             Loop.Body = Region(I.Next, Tail.Pc, BreakPc, int(Tail.Pc), Level + 1, false, Completed, GuardDefault ? int(Tail.Next) : -1);
             for (unsigned J = unsigned(Vars.size()); J-- > 0;)
-                Loop.Body.insert(Loop.Body.begin(), Assign(I.A + 3 + J, P.Instructions[Pos + 1], Vars[J], true));
+                if (!Bound[J])
+                    Loop.Body.insert(Loop.Body.begin(), Assign(I.A + 3 + J, P.Instructions[Pos + 1], Vars[J], true));
             Out.push_back(std::move(Loop));
             if (GuardDefault && Continuation > Limit)
             {
@@ -1010,7 +1013,7 @@ std::vector<Statement> Function::StateMachine(std::string_view Reason)
                         Vars.push_back(Token(S));
                         For.Body.push_back({Kind::Raw, {}, R(I.A + 3 + J) + " = " + Token(S)});
                     }
-                    For.Text = Join(Vars) + " in " + GenericForSources({R(I.A), R(I.A + 1), R(I.A + 2)});
+                    For.Text = Join(Vars) + " in " + Join({R(I.A), R(I.A + 1), R(I.A + 2)});
                     For.Body.push_back({Kind::Raw, {}, Token(PcSymbol) + " = " + std::to_string(I.Next)});
                     Statement Body{Kind::While,
                                    {},
